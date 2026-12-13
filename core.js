@@ -1,0 +1,312 @@
+/* Innebandystatistik – kärna: datamodell, lagring och beräkningar.
+ * Allt som visas (plus/minus, skott, säsong) räknas fram ur matchernas händelselistor.
+ * Inget sparas dubbelt, så ångra och rättningar slår igenom överallt.
+ * Fungerar både i webbläsaren (globalen Core) och i Node (för testerna).
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const SCHEMA_VERSION = 1;
+  const STORAGE_KEY = 'innebandy-statistik';
+
+  /* Perioder: 1–3 är ordinarie, 4 är förlängning. */
+  const PERIODS = [1, 2, 3, 4];
+  const PERIOD_LABELS = { 1: 'Period 1', 2: 'Period 2', 3: 'Period 3', 4: 'Förlängning' };
+  const PERIOD_SHORT = { 1: 'P1', 2: 'P2', 3: 'P3', 4: 'FL' };
+
+  /* Spelform vid mål. Bara 'lika' påverkar plus/minus.
+   * 'lika' = ingen av lagen har färre spelare på grund av utvisning.
+   * Det gäller även 6 mot 5 / 5 mot 6 (tom kasse), 4 mot 4 och 3 mot 3. */
+  const STRENGTHS = ['lika', 'pp', 'bp'];
+  const STRENGTH_LABELS = { lika: 'Lika', pp: 'PP', bp: 'BP' };
+
+  /* Antal utespelare som får väljas vid ett mål i lika numerär. */
+  const MIN_ON_ICE = 3;
+  const MAX_ON_ICE = 6;
+
+  /* ---------- Hjälpfunktioner ---------- */
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function todayISO(d) {
+    d = d || new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  function emptyState() {
+    return { schema: SCHEMA_VERSION, players: [], lines: [], matches: [] };
+  }
+
+  /* ---------- Trupp ---------- */
+
+  /* role: 'ute' (utespelare) eller 'mv' (målvakt). Målvakter ingår aldrig i plus/minus. */
+  function addPlayer(state, { name, number, role }) {
+    const player = {
+      id: uid(),
+      name: String(name || '').trim(),
+      number: number === '' || number == null ? null : Number(number),
+      role: role === 'mv' ? 'mv' : 'ute',
+      archived: false,
+    };
+    if (!player.name) throw new Error('Spelaren måste ha ett namn.');
+    state.players.push(player);
+    return player;
+  }
+
+  function getPlayer(state, id) {
+    return state.players.find((p) => p.id === id) || null;
+  }
+
+  function isPlayerUsed(state, id) {
+    return state.matches.some((m) => m.rosterIds.includes(id));
+  }
+
+  /* En spelare som finns i sparade matcher arkiveras i stället för att tas bort,
+   * så att säsongsstatistiken behåller namnet. Returnerar 'removed' eller 'archived'. */
+  function removePlayer(state, id) {
+    for (const line of state.lines) line.playerIds = line.playerIds.filter((p) => p !== id);
+    if (isPlayerUsed(state, id)) {
+      const p = getPlayer(state, id);
+      if (p) p.archived = true;
+      return 'archived';
+    }
+    state.players = state.players.filter((p) => p.id !== id);
+    return 'removed';
+  }
+
+  function addLine(state, { name, playerIds }) {
+    const line = { id: uid(), name: String(name || '').trim() || 'Femma', playerIds: (playerIds || []).slice() };
+    state.lines.push(line);
+    return line;
+  }
+
+  /* ---------- Match ---------- */
+
+  function createMatch(state, { opponent, date, rosterIds }) {
+    const match = {
+      id: uid(),
+      date: date || todayISO(),
+      opponent: String(opponent || '').trim(),
+      rosterIds: (rosterIds || []).slice(),
+      period: 1,
+      events: [],
+      finished: false,
+      createdAt: Date.now(),
+    };
+    state.matches.push(match);
+    return match;
+  }
+
+  function getMatch(state, id) {
+    return state.matches.find((m) => m.id === id) || null;
+  }
+
+  /* Kontrollerar vilka som var inne vid ett mål i lika numerär.
+   * Returnerar null om det är giltigt, annars ett felmeddelande. */
+  function validateOnIce(state, match, onIce) {
+    const ids = Array.from(new Set(onIce || []));
+    if (ids.length < MIN_ON_ICE || ids.length > MAX_ON_ICE) {
+      return 'Välj ' + MIN_ON_ICE + '–' + MAX_ON_ICE + ' utespelare (du har valt ' + ids.length + ').';
+    }
+    for (const id of ids) {
+      const p = getPlayer(state, id);
+      if (!p) return 'Okänd spelare.';
+      if (p.role === 'mv') return p.name + ' är målvakt och ingår inte i plus/minus.';
+      if (!match.rosterIds.includes(id)) return p.name + ' är inte med i dagens trupp.';
+    }
+    return null;
+  }
+
+  /* Lägger till en händelse.
+   *   type:     'goal' eller 'shot'
+   *   team:     'for' eller 'against'
+   *   strength: bara för mål, 'lika' | 'pp' | 'bp'
+   *   onIce:    bara för mål i lika numerär, 3–6 utespelare
+   * Ett mål räknas automatiskt även som ett skott i beräkningarna. */
+  function addEvent(state, match, { type, team, strength, onIce, period }) {
+    if (type !== 'goal' && type !== 'shot') throw new Error('Okänd händelsetyp.');
+    if (team !== 'for' && team !== 'against') throw new Error('Okänt lag.');
+    const ev = { id: uid(), type, team, period: period || match.period, at: Date.now() };
+    if (type === 'goal') {
+      if (!STRENGTHS.includes(strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
+      ev.strength = strength;
+      if (strength === 'lika') {
+        const err = validateOnIce(state, match, onIce);
+        if (err) throw new Error(err);
+        ev.onIce = Array.from(new Set(onIce));
+      }
+    }
+    match.events.push(ev);
+    return ev;
+  }
+
+  /* Ångra senaste registrering. Returnerar den borttagna händelsen eller null. */
+  function undoLast(match) {
+    return match.events.pop() || null;
+  }
+
+  function removeEvent(match, eventId) {
+    const i = match.events.findIndex((e) => e.id === eventId);
+    if (i === -1) return null;
+    return match.events.splice(i, 1)[0];
+  }
+
+  /* Rättning efter match: ändra spelform, vilka som var inne eller period. */
+  function updateEvent(state, match, eventId, changes) {
+    const ev = match.events.find((e) => e.id === eventId);
+    if (!ev) throw new Error('Händelsen finns inte.');
+    const next = Object.assign({}, ev, changes);
+    if (next.type === 'goal') {
+      if (!STRENGTHS.includes(next.strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
+      if (next.strength === 'lika') {
+        const err = validateOnIce(state, match, next.onIce);
+        if (err) throw new Error(err);
+        next.onIce = Array.from(new Set(next.onIce));
+      } else {
+        delete next.onIce;
+      }
+    }
+    Object.assign(ev, next);
+    if (!('onIce' in next)) delete ev.onIce;
+    return ev;
+  }
+
+  /* Förslag på vilka som är inne: femman från förra målet i lika numerär,
+   * bara spelare som fortfarande är med i dagens trupp. */
+  function suggestOnIce(match) {
+    for (let i = match.events.length - 1; i >= 0; i--) {
+      const e = match.events[i];
+      if (e.type === 'goal' && e.strength === 'lika' && e.onIce) {
+        return e.onIce.filter((id) => match.rosterIds.includes(id));
+      }
+    }
+    return [];
+  }
+
+  /* ---------- Beräkningar ---------- */
+
+  function emptyCounts() {
+    const per = {};
+    for (const p of PERIODS) per[p] = 0;
+    return { total: 0, perPeriod: per };
+  }
+
+  function bump(counts, period) {
+    counts.total++;
+    counts.perPeriod[period] = (counts.perPeriod[period] || 0) + 1;
+  }
+
+  /* Sammanställning av en match. */
+  function matchSummary(state, match) {
+    const goalsFor = emptyCounts(), goalsAgainst = emptyCounts();
+    const shotsFor = emptyCounts(), shotsAgainst = emptyCounts();
+    const plusMinus = {};
+    for (const id of match.rosterIds) {
+      const p = getPlayer(state, id);
+      if (p && p.role !== 'mv') plusMinus[id] = { plus: 0, minus: 0, net: 0 };
+    }
+
+    for (const e of match.events) {
+      const isFor = e.team === 'for';
+      if (e.type === 'shot' || e.type === 'goal') bump(isFor ? shotsFor : shotsAgainst, e.period);
+      if (e.type !== 'goal') continue;
+      bump(isFor ? goalsFor : goalsAgainst, e.period);
+      if (e.strength !== 'lika' || !e.onIce) continue;
+      for (const id of e.onIce) {
+        const p = getPlayer(state, id);
+        if (p && p.role === 'mv') continue;
+        if (!plusMinus[id]) plusMinus[id] = { plus: 0, minus: 0, net: 0 };
+        if (isFor) plusMinus[id].plus++;
+        else plusMinus[id].minus++;
+      }
+    }
+    for (const id in plusMinus) plusMinus[id].net = plusMinus[id].plus - plusMinus[id].minus;
+
+    const usedPeriods = PERIODS.filter(
+      (p) => p <= 3 || match.period >= p || match.events.some((e) => e.period === p)
+    );
+    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, plusMinus, periods: usedPeriods };
+  }
+
+  /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
+   * "Matcher" räknar de matcher spelaren var med i truppen. */
+  function seasonSummary(state) {
+    const players = {};
+    const matches = [];
+    let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
+
+    const sorted = state.matches.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+    for (const m of sorted) {
+      const s = matchSummary(state, m);
+      shotsFor += s.shotsFor.total;
+      shotsAgainst += s.shotsAgainst.total;
+      goalsFor += s.goalsFor.total;
+      goalsAgainst += s.goalsAgainst.total;
+      matches.push({
+        id: m.id, date: m.date, opponent: m.opponent,
+        goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
+        shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
+      });
+      for (const id of m.rosterIds) {
+        const p = getPlayer(state, id);
+        if (!p || p.role === 'mv') continue;
+        if (!players[id]) players[id] = { games: 0, plus: 0, minus: 0, net: 0 };
+        players[id].games++;
+      }
+      for (const id in s.plusMinus) {
+        if (!players[id]) players[id] = { games: 0, plus: 0, minus: 0, net: 0 };
+        players[id].plus += s.plusMinus[id].plus;
+        players[id].minus += s.plusMinus[id].minus;
+      }
+    }
+    for (const id in players) players[id].net = players[id].plus - players[id].minus;
+
+    return { players, matches, shotsFor, shotsAgainst, goalsFor, goalsAgainst };
+  }
+
+  /* ---------- Lagring ---------- */
+
+  /* Gör om sparad data till aktuellt format och fyller i det som saknas. */
+  function normalize(raw) {
+    const s = emptyState();
+    if (!raw || typeof raw !== 'object') return s;
+    s.players = Array.isArray(raw.players) ? raw.players : [];
+    s.lines = Array.isArray(raw.lines) ? raw.lines : [];
+    s.matches = Array.isArray(raw.matches) ? raw.matches : [];
+    for (const m of s.matches) {
+      if (!Array.isArray(m.events)) m.events = [];
+      if (!Array.isArray(m.rosterIds)) m.rosterIds = [];
+      if (!m.period) m.period = 1;
+    }
+    return s;
+  }
+
+  function load(storage) {
+    try {
+      const text = storage.getItem(STORAGE_KEY);
+      return text ? normalize(JSON.parse(text)) : emptyState();
+    } catch (e) {
+      return emptyState();
+    }
+  }
+
+  function save(storage, state) {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  return {
+    SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
+    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE,
+    uid, todayISO, emptyState,
+    addPlayer, getPlayer, removePlayer, isPlayerUsed, addLine,
+    createMatch, getMatch, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
+    matchSummary, seasonSummary,
+    normalize, load, save,
+  };
+});

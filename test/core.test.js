@@ -1,0 +1,226 @@
+/* Tester för core.js. Kör med:  node test/core.test.js */
+'use strict';
+const assert = require('node:assert/strict');
+const Core = require('../core.js');
+
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ok   ' + name); }
+  catch (e) { failed++; console.log('  FEL  ' + name + '\n       ' + e.message); }
+}
+
+/* Testlag: 10 utespelare och en målvakt. */
+function setup() {
+  const s = Core.emptyState();
+  const names = ['Anna', 'Bea', 'Cia', 'Dina', 'Ella', 'Fia', 'Gun', 'Hedda', 'Ida', 'Jill'];
+  const p = {};
+  names.forEach((n, i) => { p[n] = Core.addPlayer(s, { name: n, number: i + 2 }).id; });
+  p.MV = Core.addPlayer(s, { name: 'Målvakt', number: 1, role: 'mv' }).id;
+  const L1 = [p.Anna, p.Bea, p.Cia, p.Dina, p.Ella];
+  const L2 = [p.Fia, p.Gun, p.Hedda, p.Ida, p.Jill];
+  const m = Core.createMatch(s, { opponent: 'IBK Test', date: '2026-12-20', rosterIds: Object.values(p) });
+  return { s, p, m, L1, L2 };
+}
+
+console.log('Plus/minus');
+
+test('mål FÖR i lika ger +1 till de fem som var inne', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  const pm = Core.matchSummary(s, m).plusMinus;
+  for (const id of L1) assert.deepEqual(pm[id], { plus: 1, minus: 0, net: 1 });
+});
+
+test('mål MOT i lika ger −1', () => {
+  const { s, m, L2 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'lika', onIce: L2 });
+  const pm = Core.matchSummary(s, m).plusMinus;
+  for (const id of L2) assert.deepEqual(pm[id], { plus: 0, minus: 1, net: -1 });
+});
+
+test('mål i PP och BP påverkar inte plus/minus men räknas som mål', () => {
+  const { s, m, p } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'bp' });
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.goalsFor.total, 1);
+  assert.equal(sum.goalsAgainst.total, 1);
+  for (const id in sum.plusMinus) assert.equal(sum.plusMinus[id].net, 0);
+  assert.equal(sum.plusMinus[p.Anna].plus, 0);
+});
+
+test('6 mot 5 (tom kasse) räknas: sex spelare får plus/minus', () => {
+  const { s, m, L1, p } = setup();
+  const six = L1.concat(p.Fia);
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'lika', onIce: six });
+  const pm = Core.matchSummary(s, m).plusMinus;
+  for (const id of six) assert.equal(pm[id].minus, 1);
+});
+
+test('3 mot 3 räknas: tre spelare får plus/minus', () => {
+  const { s, m, p } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: [p.Anna, p.Bea, p.Fia] });
+  assert.equal(Core.matchSummary(s, m).plusMinus[p.Fia].plus, 1);
+});
+
+test('färre än 3 eller fler än 6 utespelare nekas', () => {
+  const { s, m, p, L1 } = setup();
+  assert.throws(() => Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: [p.Anna, p.Bea] }), /3–6/);
+  assert.throws(() => Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1.concat(p.Fia, p.Gun) }), /3–6/);
+  assert.equal(m.events.length, 0);
+});
+
+test('målvakten kan inte väljas och får aldrig plus/minus', () => {
+  const { s, m, p } = setup();
+  assert.throws(() => Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: [p.Anna, p.Bea, p.Cia, p.Dina, p.MV] }), /målvakt/);
+  assert.equal(Core.matchSummary(s, m).plusMinus[p.MV], undefined);
+});
+
+test('spelare som inte är med i dagens trupp nekas', () => {
+  const { s, p } = setup();
+  const m2 = Core.createMatch(s, { opponent: 'X', rosterIds: [p.Anna, p.Bea, p.Cia, p.Dina, p.Ella] });
+  assert.throws(() => Core.addEvent(s, m2, { type: 'goal', team: 'for', strength: 'lika', onIce: [p.Anna, p.Bea, p.Cia, p.Fia] }), /trupp/);
+});
+
+test('samma spelare två gånger räknas bara en gång', () => {
+  const { s, m, p } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: [p.Anna, p.Anna, p.Bea, p.Cia] });
+  assert.equal(Core.matchSummary(s, m).plusMinus[p.Anna].plus, 1);
+});
+
+console.log('Skott och perioder');
+
+test('mål räknas automatiskt som skott', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'pp' });
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.shotsFor.total, 2);
+  assert.equal(sum.shotsAgainst.total, 1);
+});
+
+test('skott delas upp per period, förlängning visas bara när den används', () => {
+  const { s, m } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  m.period = 2; Core.addEvent(s, m, { type: 'shot', team: 'for' }); Core.addEvent(s, m, { type: 'shot', team: 'against' });
+  m.period = 3; Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  let sum = Core.matchSummary(s, m);
+  assert.deepEqual(sum.shotsFor.perPeriod, { 1: 1, 2: 1, 3: 1, 4: 0 });
+  assert.equal(sum.shotsAgainst.perPeriod[2], 1);
+  assert.deepEqual(sum.periods, [1, 2, 3]);
+  m.period = 4; Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  sum = Core.matchSummary(s, m);
+  assert.deepEqual(sum.periods, [1, 2, 3, 4]);
+  assert.equal(sum.shotsFor.perPeriod[4], 1);
+});
+
+console.log('Ångra, rätta och förslag');
+
+test('ångra tar bort senaste registreringen och siffrorna följer med', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  assert.equal(Core.undoLast(m).type, 'shot');
+  assert.equal(Core.undoLast(m).type, 'goal');
+  assert.equal(Core.undoLast(m), null);
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.shotsFor.total, 0);
+  assert.equal(sum.plusMinus[L1[0]].plus, 0);
+});
+
+test('rätta efter match: ändra från Lika till PP tar bort plus/minus', () => {
+  const { s, m, L1 } = setup();
+  const ev = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.updateEvent(s, m, ev.id, { strength: 'pp' });
+  assert.equal(ev.onIce, undefined);
+  assert.equal(Core.matchSummary(s, m).plusMinus[L1[0]].plus, 0);
+  assert.equal(Core.matchSummary(s, m).goalsFor.total, 1);
+});
+
+test('rätta efter match: byta ut en spelare som var inne', () => {
+  const { s, m, L1, p } = setup();
+  const ev = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.updateEvent(s, m, ev.id, { onIce: [p.Anna, p.Bea, p.Cia, p.Dina, p.Fia] });
+  const pm = Core.matchSummary(s, m).plusMinus;
+  assert.equal(pm[p.Ella].plus, 0);
+  assert.equal(pm[p.Fia].plus, 1);
+});
+
+test('ogiltig rättning nekas och ändrar ingenting', () => {
+  const { s, m, L1, p } = setup();
+  const ev = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  assert.throws(() => Core.updateEvent(s, m, ev.id, { onIce: [p.Anna] }));
+  assert.deepEqual(ev.onIce, L1);
+});
+
+test('ta bort en enskild händelse', () => {
+  const { s, m } = setup();
+  const a = Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  Core.addEvent(s, m, { type: 'shot', team: 'against' });
+  Core.removeEvent(m, a.id);
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.shotsFor.total, 0);
+  assert.equal(sum.shotsAgainst.total, 1);
+});
+
+test('förslaget är femman från förra målet i lika, PP/BP-mål hoppas över', () => {
+  const { s, m, L1, L2 } = setup();
+  assert.deepEqual(Core.suggestOnIce(m), []);
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  assert.deepEqual(Core.suggestOnIce(m), L1);
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'lika', onIce: L2 });
+  assert.deepEqual(Core.suggestOnIce(m), L2);
+});
+
+console.log('Säsong');
+
+test('säsongen summerar plus/minus, matcher och skott över flera matcher', () => {
+  const { s, p, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'shot', team: 'against' });
+  const m2 = Core.createMatch(s, { opponent: 'FBC Två', date: '2026-12-27', rosterIds: [p.Anna, p.Bea, p.Cia, p.Dina, p.Fia, p.MV] });
+  Core.addEvent(s, m2, { type: 'goal', team: 'against', strength: 'lika', onIce: [p.Anna, p.Bea, p.Cia, p.Dina, p.Fia] });
+  Core.addEvent(s, m2, { type: 'goal', team: 'against', strength: 'bp' });
+
+  const season = Core.seasonSummary(s);
+  assert.deepEqual(season.players[p.Anna], { games: 2, plus: 1, minus: 1, net: 0 });
+  assert.deepEqual(season.players[p.Ella], { games: 1, plus: 1, minus: 0, net: 1 });
+  assert.deepEqual(season.players[p.Fia], { games: 2, plus: 0, minus: 1, net: -1 });
+  assert.equal(season.players[p.MV], undefined);
+  assert.equal(season.shotsFor, 1);
+  assert.equal(season.shotsAgainst, 3);
+  assert.deepEqual(season.matches.map((x) => x.opponent), ['IBK Test', 'FBC Två']);
+});
+
+console.log('Trupp och lagring');
+
+test('spelare som finns i en match arkiveras i stället för att tas bort', () => {
+  const { s, p } = setup();
+  const line = Core.addLine(s, { name: 'Femma 1', playerIds: [p.Anna, p.Bea] });
+  assert.equal(Core.removePlayer(s, p.Anna), 'archived');
+  assert.equal(Core.getPlayer(s, p.Anna).archived, true);
+  assert.deepEqual(line.playerIds, [p.Bea]);
+  const ny = Core.addPlayer(s, { name: 'Ny' });
+  assert.equal(Core.removePlayer(s, ny.id), 'removed');
+  assert.equal(Core.getPlayer(s, ny.id), null);
+});
+
+test('spara och läsa tillbaka ger samma data', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  const mem = { data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } };
+  Core.save(mem, s);
+  assert.deepEqual(Core.load(mem), s);
+});
+
+test('trasig eller tom lagring ger ett tomt läge i stället för krasch', () => {
+  const bad = { getItem() { return '{inte json'; } };
+  assert.deepEqual(Core.load(bad), Core.emptyState());
+  const empty = { getItem() { return null; } };
+  assert.deepEqual(Core.load(empty), Core.emptyState());
+});
+
+console.log('\n' + passed + ' godkända, ' + failed + ' misslyckade');
+process.exit(failed ? 1 : 0);
