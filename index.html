@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<title>Innebandystatistik</title>
+<style>
+  :root{
+    --bg:#eef2f6; --panel:#ffffff; --line:#d7dee6; --text:#1d2733; --muted:#6b7785;
+    --accent:#1f6feb; --accent-soft:#e8f0fe; --danger:#d62828; --good:#1a7f37;
+    --radius:12px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0}
+  body{
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--text);background:var(--bg);font-size:16px;line-height:1.35;
+    min-height:100vh;min-height:100dvh;
+    padding-bottom:calc(72px + env(safe-area-inset-bottom));
+  }
+  button,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+
+  /* ---------- Huvud ---------- */
+  header{
+    position:sticky;top:0;z-index:5;
+    background:var(--panel);border-bottom:1px solid var(--line);
+    padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  }
+  header h1{font-size:18px;margin:0}
+  header h1 span{color:var(--accent)}
+  main{max-width:640px;margin:0 auto;padding:14px 12px 24px}
+
+  /* ---------- Flikar längst ner ---------- */
+  nav.tabs{
+    position:fixed;left:0;right:0;bottom:0;z-index:5;
+    display:flex;background:var(--panel);border-top:1px solid var(--line);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav.tabs button{
+    flex:1;border:0;background:none;padding:10px 4px 12px;min-height:60px;
+    font-size:13px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;
+  }
+  nav.tabs button .ico{font-size:22px;line-height:1}
+  nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
+
+  /* ---------- Sektioner och listor ---------- */
+  section{margin-bottom:22px}
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:0 4px 8px}
+  .sec-head h2{font-size:17px;margin:0}
+  .sec-head .count{color:var(--muted);font-size:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .row{
+    display:flex;align-items:center;gap:12px;width:100%;
+    padding:12px 14px;min-height:56px;border:0;background:none;text-align:left;
+    border-top:1px solid var(--line);
+  }
+  .row:first-child{border-top:0}
+  .row:active{background:#f5f7fa}
+  .row .main{flex:1;min-width:0}
+  .row .title{font-weight:600}
+  .row .sub{color:var(--muted);font-size:14px;margin-top:2px}
+  .row .chev{color:var(--muted);font-size:20px}
+  .num{
+    flex:none;width:40px;height:40px;border-radius:50%;
+    background:var(--accent-soft);color:var(--accent);font-weight:700;
+    display:flex;align-items:center;justify-content:center;font-size:16px;
+  }
+  .num.empty{color:var(--muted);background:#f0f2f5}
+  .tag{
+    display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;
+    background:#fff4e5;color:#a15c00;margin-left:6px;vertical-align:2px;
+  }
+  .empty-msg{padding:18px 16px;color:var(--muted);text-align:center}
+
+  /* ---------- Knappar ---------- */
+  .btn{
+    border:1px solid var(--line);background:#fff;border-radius:10px;
+    padding:12px 16px;min-height:48px;font-size:16px;font-weight:600;
+  }
+  .btn:active{background:#f5f7fa}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:active{filter:brightness(.92)}
+  .btn:disabled{opacity:.45;cursor:default}
+  .btn.danger{color:var(--danger)}
+  .btn.block{width:100%;margin-top:10px}
+  .btn.link{border:0;background:none;color:var(--accent);padding:8px 4px;min-height:0;font-weight:600}
+
+  details.archived{margin-top:10px}
+  details.archived summary{color:var(--muted);padding:8px 4px;cursor:pointer}
+
+  /* ---------- Dialoger (blad nerifrån) ---------- */
+  dialog{
+    border:0;padding:0;border-radius:16px 16px 0 0;width:100%;max-width:640px;
+    margin:auto auto 0;max-height:92vh;max-height:92dvh;background:var(--panel);color:var(--text);
+  }
+  dialog::backdrop{background:rgba(15,23,32,.45)}
+  .sheet{display:flex;flex-direction:column;max-height:92vh;max-height:92dvh}
+  .sheet-head{padding:16px 16px 8px;display:flex;align-items:center;justify-content:space-between}
+  .sheet-head h3{margin:0;font-size:18px}
+  .sheet-body{padding:4px 16px 8px;overflow:auto}
+  .sheet-foot{
+    padding:10px 16px calc(14px + env(safe-area-inset-bottom));
+    display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);
+  }
+  .sheet-foot .btn{flex:1}
+  label.field{display:block;margin:10px 0}
+  label.field span{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+  input[type=text],input[type=number]{
+    width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;
+    font-size:16px;background:#fff;
+  }
+  input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{flex:1;border:0;background:#fff;padding:12px;min-height:48px;font-weight:600}
+  .seg button + button{border-left:1px solid var(--line)}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+  .error{color:var(--danger);font-size:15px;margin:8px 0 0;min-height:1em}
+  .hint{color:var(--muted);font-size:14px;margin:6px 0}
+
+  /* Spelarval i femma */
+  .pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:8px}
+  .pick{
+    border:2px solid var(--line);background:#fff;border-radius:10px;padding:10px;min-height:56px;
+    text-align:left;display:flex;align-items:center;gap:8px;
+  }
+  .pick .n{font-weight:700;color:var(--accent);min-width:26px}
+  .pick .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pick small{display:block;color:var(--muted);font-size:12px}
+  .pick[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+  .pick-count{font-weight:600}
+
+  /* ---------- Meddelande ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:#1d2733;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;
+    max-width:90vw;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;
+  }
+  .toast.show{opacity:1}
+
+  .placeholder{text-align:center;color:var(--muted);padding:48px 16px}
+  .placeholder .big{font-size:44px}
+</style>
+</head>
+<body>
+
+<header><h1>Innebandy<span>statistik</span></h1></header>
+<main id="view"></main>
+
+<nav class="tabs" aria-label="Huvudmeny">
+  <button data-tab="trupp"><span class="ico">👥</span>Trupp</button>
+  <button data-tab="match"><span class="ico">🏒</span>Match</button>
+  <button data-tab="sasong"><span class="ico">📊</span>Säsong</button>
+</nav>
+
+<!-- Spelare: lägg till / ändra -->
+<dialog id="dlgPlayer">
+  <form class="sheet" method="dialog" id="formPlayer" novalidate>
+    <div class="sheet-head"><h3 id="playerTitle">Ny spelare</h3></div>
+    <div class="sheet-body">
+      <label class="field"><span>Namn</span>
+        <input type="text" id="pName" autocomplete="off" autocapitalize="words" enterkeyhint="next"></label>
+      <label class="field"><span>Nummer</span>
+        <input type="number" id="pNumber" inputmode="numeric" min="0" max="99" enterkeyhint="done"></label>
+      <div class="field"><span class="hint">Roll</span>
+        <div class="seg" id="pRole">
+          <button type="button" data-role="ute">Utespelare</button>
+          <button type="button" data-role="mv">Målvakt</button>
+        </div>
+      </div>
+      <p class="hint" id="pRoleHint">Målvakter ingår inte i plus/minus.</p>
+      <p class="error" id="pError"></p>
+    </div>
+    <div class="sheet-foot" id="playerFoot"></div>
+  </form>
+</dialog>
+
+<!-- Femma: lägg till / ändra -->
+<dialog id="dlgLine">
+  <form class="sheet" method="dialog" id="formLine" novalidate>
+    <div class="sheet-head"><h3 id="lineTitle">Ny femma</h3><span class="pick-count" id="lineCount"></span></div>
+    <div class="sheet-body">
+      <label class="field"><span>Namn</span>
+        <input type="text" id="lName" autocomplete="off" enterkeyhint="done"></label>
+      <p class="hint">Tryck på de utespelare som ingår (högst 5).</p>
+      <div class="pick-grid" id="linePick"></div>
+      <p class="error" id="lError"></p>
+    </div>
+    <div class="sheet-foot" id="lineFoot"></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script>
+'use strict';
+
+/* ================= Tillstånd och lagring ================= */
+const state = Core.load(localStorage);
+let tab = 'trupp';
+
+function persist() {
+  try { Core.save(localStorage, state); }
+  catch (e) { toast('Kunde inte spara i telefonen: ' + e.message); }
+}
+
+/* Be telefonen att inte rensa appens data (gäller främst iPhone). */
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+/* ================= Hjälpfunktioner ================= */
+const $ = (sel, el) => (el || document).querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+function numBadge(p) {
+  return p.number == null
+    ? '<span class="num empty">–</span>'
+    : '<span class="num">' + p.number + '</span>';
+}
+
+function playerLabel(p) {
+  return (p.number != null ? '#' + p.number + ' ' : '') + p.name;
+}
+
+/* ================= Navigering ================= */
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('nav.tabs button').forEach((b) => {
+    if (b.dataset.tab === t) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  render();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+function render() {
+  const v = $('#view');
+  if (tab === 'trupp') v.innerHTML = renderTrupp();
+  else if (tab === 'match') v.innerHTML = placeholder('🏒', 'Matchvyn byggs i steg 3.');
+  else v.innerHTML = placeholder('📊', 'Säsongsvyn byggs i steg 5.');
+}
+
+function placeholder(icon, text) {
+  return '<div class="placeholder"><div class="big">' + icon + '</div><p>' + esc(text) + '</p></div>';
+}
+
+/* ================= Trupp ================= */
+function renderTrupp() {
+  const players = Core.sortedPlayers(state);
+  const archived = state.players.filter((p) => p.archived);
+  const outfield = players.filter((p) => p.role === 'ute').length;
+  const keepers = players.length - outfield;
+
+  let h = '<section><div class="sec-head"><h2>Spelare</h2><span class="count">' +
+    outfield + ' utespelare · ' + keepers + ' målvakt' + (keepers === 1 ? '' : 'er') + '</span></div>';
+  h += '<div class="card">';
+  if (!players.length) h += '<div class="empty-msg">Inga spelare än. Börja med att lägga till truppen.</div>';
+  for (const p of players) {
+    h += '<button class="row" data-edit-player="' + p.id + '">' + numBadge(p) +
+      '<span class="main"><span class="title">' + esc(p.name) + '</span>' +
+      (p.role === 'mv' ? '<span class="tag">MV</span>' : '') + '</span><span class="chev">›</span></button>';
+  }
+  h += '</div><button class="btn primary block" data-add-player>+ Lägg till spelare</button>';
+
+  if (archived.length) {
+    h += '<details class="archived"><summary>Arkiverade spelare (' + archived.length + ')</summary><div class="card">';
+    for (const p of archived) {
+      h += '<div class="row">' + numBadge(p) + '<span class="main"><span class="title">' + esc(p.name) +
+        '</span><div class="sub">Finns kvar i säsongsstatistiken</div></span>' +
+        '<button class="btn link" data-restore-player="' + p.id + '">Återställ</button></div>';
+    }
+    h += '</div></details>';
+  }
+  h += '</section>';
+
+  h += '<section><div class="sec-head"><h2>Femmor</h2><span class="count">' + state.lines.length + '</span></div><div class="card">';
+  if (!state.lines.length) h += '<div class="empty-msg">Inga femmor än. Femmorna gör det snabbare att välja vilka som var inne vid ett mål.</div>';
+  for (const l of state.lines) {
+    const names = l.playerIds.map((id) => Core.getPlayer(state, id)).filter(Boolean).map(playerLabel);
+    const missing = Core.LINE_SIZE - names.length;
+    h += '<button class="row" data-edit-line="' + l.id + '"><span class="main"><span class="title">' + esc(l.name) +
+      '</span><div class="sub">' + (names.length ? esc(names.join(', ')) : 'Inga spelare valda') +
+      (missing > 0 && names.length ? ' · ' + names.length + ' av ' + Core.LINE_SIZE : '') +
+      '</div></span><span class="chev">›</span></button>';
+  }
+  h += '</div><button class="btn block" data-add-line' + (outfield ? '' : ' disabled') + '>+ Lägg till femma</button></section>';
+  return h;
+}
+
+$('#view').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.hasAttribute('data-add-player')) openPlayer(null);
+  else if (t.dataset.editPlayer) openPlayer(t.dataset.editPlayer);
+  else if (t.dataset.restorePlayer) restore(t.dataset.restorePlayer);
+  else if (t.hasAttribute('data-add-line')) openLine(null);
+  else if (t.dataset.editLine) openLine(t.dataset.editLine);
+});
+
+function restore(id) {
+  try {
+    const p = Core.restorePlayer(state, id);
+    persist(); render();
+    toast(p.name + ' är tillbaka i truppen.');
+  } catch (err) {
+    toast(err.message + ' Ändra numret på den andra spelaren först.');
+  }
+}
+
+/* ---------- Dialog: spelare ---------- */
+let editingPlayer = null;   /* id, eller null för ny spelare */
+let playerRole = 'ute';
+
+function setRole(role) {
+  playerRole = role;
+  document.querySelectorAll('#pRole button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === role)));
+}
+document.querySelectorAll('#pRole button').forEach((b) => b.addEventListener('click', () => setRole(b.dataset.role)));
+
+function openPlayer(id) {
+  editingPlayer = id;
+  const p = id ? Core.getPlayer(state, id) : null;
+  $('#playerTitle').textContent = p ? 'Ändra spelare' : 'Ny spelare';
+  $('#pName').value = p ? p.name : '';
+  $('#pNumber').value = p && p.number != null ? p.number : '';
+  setRole(p ? p.role : 'ute');
+  $('#pError').textContent = '';
+  $('#playerFoot').innerHTML = p
+    ? '<button type="button" class="btn danger" data-act="delete">Ta bort</button>' +
+      '<button type="button" class="btn" data-act="cancel">Avbryt</button>' +
+      '<button type="submit" class="btn primary" data-act="save">Spara</button>'
+    : '<button type="button" class="btn" data-act="cancel">Stäng</button>' +
+      '<button type="submit" class="btn primary" data-act="save">Spara</button>';
+  $('#dlgPlayer').showModal();
+  if (!p) $('#pName').focus();
+}
+
+$('#pName').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); $('#pNumber').focus(); }
+});
+
+$('#playerFoot').addEventListener('click', (e) => {
+  const act = e.target.closest('button') && e.target.closest('button').dataset.act;
+  if (act === 'cancel') $('#dlgPlayer').close();
+  if (act === 'delete') deletePlayer();
+});
+
+$('#formPlayer').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const fields = { name: $('#pName').value, number: $('#pNumber').value, role: playerRole };
+  try {
+    if (editingPlayer) {
+      Core.updatePlayer(state, editingPlayer, fields);
+      persist(); render();
+      $('#dlgPlayer').close();
+    } else {
+      /* Ny spelare: bladet står kvar och töms, så att hela truppen kan skrivas in i ett svep. */
+      const p = Core.addPlayer(state, fields);
+      persist(); render();
+      toast(playerLabel(p) + ' tillagd.');
+      $('#pName').value = ''; $('#pNumber').value = ''; $('#pError').textContent = '';
+      setRole('ute');
+      $('#pName').focus();
+    }
+  } catch (err) {
+    $('#pError').textContent = err.message;
+  }
+});
+
+function deletePlayer() {
+  const p = Core.getPlayer(state, editingPlayer);
+  if (!p) return;
+  const used = Core.isPlayerUsed(state, p.id);
+  const msg = used
+    ? p.name + ' finns med i sparade matcher och arkiveras i stället, så att säsongsstatistiken behålls. Fortsätta?'
+    : 'Ta bort ' + p.name + '?';
+  if (!confirm(msg)) return;
+  const result = Core.removePlayer(state, p.id);
+  persist(); render();
+  $('#dlgPlayer').close();
+  toast(result === 'archived' ? p.name + ' är arkiverad.' : p.name + ' är borttagen.');
+}
+
+/* ---------- Dialog: femma ---------- */
+let editingLine = null;
+let linePicked = [];
+
+function openLine(id) {
+  editingLine = id;
+  const l = id ? Core.getLine(state, id) : null;
+  $('#lineTitle').textContent = l ? 'Ändra femma' : 'Ny femma';
+  $('#lName').value = l ? l.name : 'Femma ' + (state.lines.length + 1);
+  linePicked = l ? l.playerIds.slice() : [];
+  $('#lError').textContent = '';
+  $('#lineFoot').innerHTML = (l ? '<button type="button" class="btn danger" data-act="delete">Ta bort</button>' : '') +
+    '<button type="button" class="btn" data-act="cancel">Avbryt</button>' +
+    '<button type="submit" class="btn primary">Spara</button>';
+  renderLinePick();
+  $('#dlgLine').showModal();
+}
+
+/* Vilken annan femma en spelare redan ingår i, som stöd när man sätter ihop femmorna. */
+function otherLineOf(playerId) {
+  const l = state.lines.find((x) => x.id !== editingLine && x.playerIds.includes(playerId));
+  return l ? l.name : '';
+}
+
+function renderLinePick() {
+  const outfield = Core.sortedPlayers(state).filter((p) => p.role === 'ute');
+  $('#linePick').innerHTML = outfield.map((p) => {
+    const other = otherLineOf(p.id);
+    return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + linePicked.includes(p.id) + '">' +
+      '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
+      '<span class="nm">' + esc(p.name) + (other ? '<small>' + esc(other) + '</small>' : '') + '</span></button>';
+  }).join('');
+  $('#lineCount').textContent = linePicked.length + ' av ' + Core.LINE_SIZE;
+}
+
+$('#linePick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  const id = b.dataset.pick;
+  $('#lError').textContent = '';
+  if (linePicked.includes(id)) linePicked = linePicked.filter((x) => x !== id);
+  else if (linePicked.length >= Core.LINE_SIZE) { $('#lError').textContent = 'En femma har högst 5 spelare. Ta bort någon först.'; return; }
+  else linePicked.push(id);
+  renderLinePick();
+});
+
+$('#lineFoot').addEventListener('click', (e) => {
+  const act = e.target.closest('button') && e.target.closest('button').dataset.act;
+  if (act === 'cancel') $('#dlgLine').close();
+  if (act === 'delete') {
+    const l = Core.getLine(state, editingLine);
+    if (l && confirm('Ta bort ' + l.name + '? Spelarna finns kvar i truppen.')) {
+      Core.removeLine(state, l.id);
+      persist(); render();
+      $('#dlgLine').close();
+    }
+  }
+});
+
+$('#formLine').addEventListener('submit', (e) => {
+  e.preventDefault();
+  try {
+    const fields = { name: $('#lName').value, playerIds: linePicked };
+    if (editingLine) Core.updateLine(state, editingLine, fields);
+    else Core.addLine(state, fields);
+    persist(); render();
+    $('#dlgLine').close();
+  } catch (err) {
+    $('#lError').textContent = err.message;
+  }
+});
+
+/* ================= Start ================= */
+setTab('trupp');
+</script>
+</body>
+</html>

@@ -45,22 +45,67 @@
 
   /* ---------- Trupp ---------- */
 
+  /* Femma = högst så här många utespelare. */
+  const LINE_SIZE = 5;
+
+  function parseNumber(number) {
+    if (number === '' || number == null) return null;
+    const n = Number(number);
+    if (!Number.isInteger(n) || n < 0 || n > 99) throw new Error('Nummer ska vara 0–99.');
+    return n;
+  }
+
+  /* Kontrollerar namn och nummer. Två aktiva spelare får inte ha samma nummer. */
+  function checkPlayer(state, fields, ignoreId) {
+    const name = String(fields.name || '').trim();
+    if (!name) throw new Error('Spelaren måste ha ett namn.');
+    const number = parseNumber(fields.number);
+    if (number !== null) {
+      const taken = state.players.find((p) => p.id !== ignoreId && !p.archived && p.number === number);
+      if (taken) throw new Error('Nummer ' + number + ' används redan av ' + taken.name + '.');
+    }
+    return { name, number, role: fields.role === 'mv' ? 'mv' : 'ute' };
+  }
+
   /* role: 'ute' (utespelare) eller 'mv' (målvakt). Målvakter ingår aldrig i plus/minus. */
-  function addPlayer(state, { name, number, role }) {
-    const player = {
-      id: uid(),
-      name: String(name || '').trim(),
-      number: number === '' || number == null ? null : Number(number),
-      role: role === 'mv' ? 'mv' : 'ute',
-      archived: false,
-    };
-    if (!player.name) throw new Error('Spelaren måste ha ett namn.');
+  function addPlayer(state, fields) {
+    const player = Object.assign({ id: uid() }, checkPlayer(state, fields, null), { archived: false });
     state.players.push(player);
     return player;
   }
 
+  function updatePlayer(state, id, fields) {
+    const p = getPlayer(state, id);
+    if (!p) throw new Error('Spelaren finns inte.');
+    const next = checkPlayer(state, Object.assign({}, p, fields), id);
+    Object.assign(p, next);
+    /* En målvakt kan inte ingå i en femma. */
+    if (p.role === 'mv') for (const line of state.lines) line.playerIds = line.playerIds.filter((x) => x !== id);
+    return p;
+  }
+
+  /* Tar tillbaka en arkiverad spelare. Nekas om numret har hunnit tas av någon annan. */
+  function restorePlayer(state, id) {
+    const p = getPlayer(state, id);
+    if (!p) throw new Error('Spelaren finns inte.');
+    checkPlayer(state, p, id);
+    p.archived = false;
+    return p;
+  }
+
   function getPlayer(state, id) {
     return state.players.find((p) => p.id === id) || null;
+  }
+
+  /* Aktiva spelare sorterade på nummer (spelare utan nummer sist, sedan namn). */
+  function sortedPlayers(state, { includeArchived } = {}) {
+    return state.players
+      .filter((p) => includeArchived || !p.archived)
+      .slice()
+      .sort((a, b) => {
+        const an = a.number == null ? 1000 : a.number, bn = b.number == null ? 1000 : b.number;
+        return an - bn || a.name.localeCompare(b.name, 'sv');
+      });
   }
 
   function isPlayerUsed(state, id) {
@@ -80,10 +125,43 @@
     return 'removed';
   }
 
+  /* Kontrollerar en femmas spelare: högst fem aktiva utespelare, inga dubbletter. */
+  function checkLinePlayers(state, playerIds) {
+    const ids = Array.from(new Set(playerIds || []));
+    if (ids.length > LINE_SIZE) throw new Error('En femma kan ha högst ' + LINE_SIZE + ' spelare.');
+    for (const id of ids) {
+      const p = getPlayer(state, id);
+      if (!p || p.archived) throw new Error('Okänd spelare.');
+      if (p.role === 'mv') throw new Error(p.name + ' är målvakt och kan inte ingå i en femma.');
+    }
+    return ids;
+  }
+
   function addLine(state, { name, playerIds }) {
-    const line = { id: uid(), name: String(name || '').trim() || 'Femma', playerIds: (playerIds || []).slice() };
+    const line = {
+      id: uid(),
+      name: String(name || '').trim() || 'Femma ' + (state.lines.length + 1),
+      playerIds: checkLinePlayers(state, playerIds),
+    };
     state.lines.push(line);
     return line;
+  }
+
+  function getLine(state, id) {
+    return state.lines.find((l) => l.id === id) || null;
+  }
+
+  function updateLine(state, id, { name, playerIds }) {
+    const line = getLine(state, id);
+    if (!line) throw new Error('Femman finns inte.');
+    const ids = playerIds === undefined ? line.playerIds : checkLinePlayers(state, playerIds);
+    if (name !== undefined) line.name = String(name).trim() || line.name;
+    line.playerIds = ids;
+    return line;
+  }
+
+  function removeLine(state, id) {
+    state.lines = state.lines.filter((l) => l.id !== id);
   }
 
   /* ---------- Match ---------- */
@@ -302,9 +380,10 @@
 
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
-    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE,
+    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, LINE_SIZE,
     uid, todayISO, emptyState,
-    addPlayer, getPlayer, removePlayer, isPlayerUsed, addLine,
+    addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
+    addLine, getLine, updateLine, removeLine,
     createMatch, getMatch, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
     matchSummary, seasonSummary,
     normalize, load, save,

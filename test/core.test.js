@@ -207,6 +207,61 @@ test('spelare som finns i en match arkiveras i stället för att tas bort', () =
   assert.equal(Core.getPlayer(s, ny.id), null);
 });
 
+test('spelare måste ha namn och nummer 0–99', () => {
+  const s = Core.emptyState();
+  assert.throws(() => Core.addPlayer(s, { name: '  ' }), /namn/);
+  assert.throws(() => Core.addPlayer(s, { name: 'A', number: 100 }), /0–99/);
+  assert.throws(() => Core.addPlayer(s, { name: 'A', number: 'x' }), /0–99/);
+  assert.equal(Core.addPlayer(s, { name: ' Anna ', number: '' }).name, 'Anna');
+});
+
+test('två aktiva spelare kan inte ha samma nummer', () => {
+  const { s, p } = setup();
+  assert.throws(() => Core.addPlayer(s, { name: 'Ny', number: 2 }), /används redan av Anna/);
+  assert.throws(() => Core.updatePlayer(s, p.Bea, { number: 2 }), /Anna/);
+  Core.updatePlayer(s, p.Anna, { number: 2, name: 'Anna B' }); /* eget nummer går bra */
+  assert.equal(Core.getPlayer(s, p.Anna).name, 'Anna B');
+});
+
+test('arkiverad spelare frigör numret, och återställning nekas om numret är taget', () => {
+  const { s, p } = setup();
+  Core.removePlayer(s, p.Anna);
+  const ny = Core.addPlayer(s, { name: 'Ny', number: 2 });
+  assert.throws(() => Core.restorePlayer(s, p.Anna), /Nummer 2/);
+  Core.updatePlayer(s, ny.id, { number: 50 });
+  assert.equal(Core.restorePlayer(s, p.Anna).archived, false);
+});
+
+test('sortering på nummer, spelare utan nummer sist, arkiverade döljs', () => {
+  const s = Core.emptyState();
+  Core.addPlayer(s, { name: 'Utan' });
+  Core.addPlayer(s, { name: 'Tio', number: 10 });
+  Core.addPlayer(s, { name: 'Tre', number: 3 });
+  const gone = Core.addPlayer(s, { name: 'Borta', number: 1 });
+  gone.archived = true;
+  assert.deepEqual(Core.sortedPlayers(s).map((x) => x.name), ['Tre', 'Tio', 'Utan']);
+  assert.equal(Core.sortedPlayers(s, { includeArchived: true })[0].name, 'Borta');
+});
+
+test('femma: högst fem utespelare, ingen målvakt, får gärna vara ofullständig', () => {
+  const { s, p, L1 } = setup();
+  assert.throws(() => Core.addLine(s, { playerIds: L1.concat(p.Fia) }), /högst 5/);
+  assert.throws(() => Core.addLine(s, { playerIds: [p.Anna, p.MV] }), /målvakt/);
+  const l = Core.addLine(s, { playerIds: [p.Anna, p.Bea] });
+  assert.equal(l.name, 'Femma 1');
+  Core.updateLine(s, l.id, { name: 'Första', playerIds: L1 });
+  assert.deepEqual(Core.getLine(s, l.id).playerIds, L1);
+  Core.removeLine(s, l.id);
+  assert.equal(s.lines.length, 0);
+});
+
+test('spelare som blir målvakt tas bort ur sina femmor', () => {
+  const { s, p, L1 } = setup();
+  const l = Core.addLine(s, { playerIds: L1 });
+  Core.updatePlayer(s, p.Anna, { role: 'mv' });
+  assert.equal(l.playerIds.includes(p.Anna), false);
+});
+
 test('spara och läsa tillbaka ger samma data', () => {
   const { s, m, L1 } = setup();
   Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
