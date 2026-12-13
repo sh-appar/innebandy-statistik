@@ -255,6 +255,17 @@ test('femma: högst fem utespelare, ingen målvakt, får gärna vara ofullständ
   assert.equal(s.lines.length, 0);
 });
 
+test('en spelare ingår i högst en femma: vald spelare flyttas från sin gamla femma', () => {
+  const { s, p, L1 } = setup();
+  const f1 = Core.addLine(s, { name: 'F1', playerIds: L1 });
+  const f2 = Core.addLine(s, { name: 'F2', playerIds: [p.Fia, p.Anna] });
+  assert.equal(f1.playerIds.includes(p.Anna), false);
+  assert.equal(Core.lineOfPlayer(s, p.Anna).name, 'F2');
+  Core.updateLine(s, f1.id, { playerIds: f1.playerIds.concat(p.Fia) });
+  assert.deepEqual(f2.playerIds, [p.Anna]);
+  assert.equal(Core.lineOfPlayer(s, p.Gun), null);
+});
+
 test('spelare som blir målvakt tas bort ur sina femmor', () => {
   const { s, p, L1 } = setup();
   const l = Core.addLine(s, { playerIds: L1 });

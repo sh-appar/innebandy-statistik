@@ -137,12 +137,25 @@
     return ids;
   }
 
+  /* En spelare ingår i högst en femma. Den som väljs till en femma flyttas från sin gamla. */
+  function takeFromOtherLines(state, lineId, ids) {
+    for (const other of state.lines) {
+      if (other.id !== lineId) other.playerIds = other.playerIds.filter((id) => !ids.includes(id));
+    }
+  }
+
+  /* Vilken femma en spelare ingår i, eller null. */
+  function lineOfPlayer(state, playerId) {
+    return state.lines.find((l) => l.playerIds.includes(playerId)) || null;
+  }
+
   function addLine(state, { name, playerIds }) {
     const line = {
       id: uid(),
       name: String(name || '').trim() || 'Femma ' + (state.lines.length + 1),
       playerIds: checkLinePlayers(state, playerIds),
     };
+    takeFromOtherLines(state, line.id, line.playerIds);
     state.lines.push(line);
     return line;
   }
@@ -157,6 +170,7 @@
     const ids = playerIds === undefined ? line.playerIds : checkLinePlayers(state, playerIds);
     if (name !== undefined) line.name = String(name).trim() || line.name;
     line.playerIds = ids;
+    takeFromOtherLines(state, line.id, ids);
     return line;
   }
 
@@ -383,7 +397,7 @@
     STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, LINE_SIZE,
     uid, todayISO, emptyState,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
-    addLine, getLine, updateLine, removeLine,
+    addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
     matchSummary, seasonSummary,
     normalize, load, save,

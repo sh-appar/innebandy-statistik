@@ -132,6 +132,9 @@
   .pick small{display:block;color:var(--muted);font-size:12px}
   .pick[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
   .pick-count{font-weight:600}
+  details.others{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
+  details.others summary{color:var(--accent);font-weight:600;padding:10px 0;cursor:pointer}
+  details.others .pick small{color:#a15c00}
 
   /* ---------- Meddelande ---------- */
   .toast{
@@ -198,7 +201,7 @@
       <label class="field"><span>Namn</span>
         <input type="text" id="lName" autocomplete="off" enterkeyhint="done"></label>
       <p class="hint">Tryck på de utespelare som ingår (högst 5).</p>
-      <div class="pick-grid" id="linePick"></div>
+      <div id="linePick"></div>
       <p class="error" id="lError"></p>
     </div>
     <div class="sheet-foot" id="lineFoot"></div>
@@ -301,7 +304,7 @@ function renderTrupp() {
   h += '<section><div class="sec-head"><h2>Femmor</h2><span class="count">' + state.lines.length + '</span></div><div class="card">';
   if (!state.lines.length) h += '<div class="empty-msg">Inga femmor än. Femmorna gör det snabbare att välja vilka som var inne vid ett mål.</div>';
   for (const l of state.lines) {
-    const names = l.playerIds.map((id) => Core.getPlayer(state, id)).filter(Boolean).map(playerLabel);
+    const names = Core.sortedPlayers(state).filter((p) => l.playerIds.includes(p.id)).map(playerLabel);
     const missing = Core.LINE_SIZE - names.length;
     h += '<button class="row" data-edit-line="' + l.id + '"><span class="main"><span class="title">' + esc(l.name) +
       '</span><div class="sub">' + (names.length ? esc(names.join(', ')) : 'Inga spelare valda') +
@@ -416,6 +419,7 @@ function openLine(id) {
   $('#lineTitle').textContent = l ? 'Ändra femma' : 'Ny femma';
   $('#lName').value = l ? l.name : 'Femma ' + (state.lines.length + 1);
   linePicked = l ? l.playerIds.slice() : [];
+  lineShowOthers = false;
   $('#lError').textContent = '';
   $('#lineFoot').innerHTML = (l ? '<button type="button" class="btn danger" data-act="delete">Ta bort</button>' : '') +
     '<button type="button" class="btn" data-act="cancel">Avbryt</button>' +
@@ -424,20 +428,36 @@ function openLine(id) {
   $('#dlgLine').showModal();
 }
 
-/* Vilken annan femma en spelare redan ingår i, som stöd när man sätter ihop femmorna. */
+/* Vilken annan femma en spelare redan ingår i, eller ''. */
 function otherLineOf(playerId) {
   const l = state.lines.find((x) => x.id !== editingLine && x.playerIds.includes(playerId));
   return l ? l.name : '';
 }
 
+/* Spelare som redan ingår i en annan femma döljs i en hopfälld del.
+ * Väljs en spelare därifrån flyttas den hit när femman sparas. */
+let lineShowOthers = false;
+
+function pickButton(p, note) {
+  return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + linePicked.includes(p.id) + '">' +
+    '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
+    '<span class="nm">' + esc(p.name) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
+}
+
 function renderLinePick() {
   const outfield = Core.sortedPlayers(state).filter((p) => p.role === 'ute');
-  $('#linePick').innerHTML = outfield.map((p) => {
-    const other = otherLineOf(p.id);
-    return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + linePicked.includes(p.id) + '">' +
-      '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
-      '<span class="nm">' + esc(p.name) + (other ? '<small>' + esc(other) + '</small>' : '') + '</span></button>';
-  }).join('');
+  const free = outfield.filter((p) => !otherLineOf(p.id));
+  const taken = outfield.filter((p) => otherLineOf(p.id));
+  let h = free.length
+    ? '<div class="pick-grid">' + free.map((p) => pickButton(p, '')).join('') + '</div>'
+    : '<p class="hint">Alla utespelare ingår redan i en femma.</p>';
+  if (taken.length) {
+    h += '<details class="others"' + (lineShowOthers ? ' open' : '') + '><summary>Flytta hit från en annan femma (' + taken.length + ')</summary>' +
+      '<div class="pick-grid">' + taken.map((p) => pickButton(p, 'Flyttas från ' + otherLineOf(p.id))).join('') + '</div></details>';
+  }
+  $('#linePick').innerHTML = h;
+  const det = $('#linePick details');
+  if (det) det.addEventListener('toggle', () => { lineShowOthers = det.open; });
   $('#lineCount').textContent = linePicked.length + ' av ' + Core.LINE_SIZE;
 }
 
