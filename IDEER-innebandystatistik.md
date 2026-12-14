@@ -1,0 +1,21 @@
+# Idéer – Innebandystatistik
+
+Idéer och förbättringar som inte ingår i version 1. Den övergripande app-backloggen ligger i `mina app ideer/BACKLOG.md`.
+
+*Påbörjad: 2026-12-14*
+
+---
+
+## Skönhetsfixar
+
+- **Matchtröja i stället för cirkel runt tröjnumret.** I truppen (och där nummer visas som etikett) ritas numret i en liten tröjsiluett i stället för den blå cirkeln. Målvakter kan få en tröja i annan färg. *Tillagd 2026-12-14.*
+
+## Version 2 (bestämd som nästa steg)
+
+- **Gemensam lagring på nätet**, så att tränaren ser statistiken live i sin egen telefon och datan inte är bunden till en enda telefon. Kräver någon form av inloggning eller lagkod.
+- **Skottstatistik live** för spelarna under match, t.ex. på tränarens telefon eller en surfplatta vid bänken. Plus/minus behöver inte vara live.
+
+## Senare versioner
+
+- Skott per spelare, målskyttar och assist.
+- Statistik per femma.
