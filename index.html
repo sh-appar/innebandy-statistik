@@ -28,6 +28,9 @@
     background:var(--panel);border-bottom:1px solid var(--line);
     padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
   }
+  .head-in{display:flex;align-items:center;justify-content:space-between}
+  .icon-btn{border:0;background:none;font-size:22px;width:44px;height:44px;margin:-8px -8px -8px 0;border-radius:10px}
+  .icon-btn:active{background:#f0f2f5}
   header h1{font-size:18px;margin:0}
   header h1 span{color:var(--accent)}
   main{max-width:640px;margin:0 auto;padding:14px 12px 24px}
@@ -151,10 +154,26 @@
     dialog{margin:auto;border-radius:16px;max-width:520px;max-height:85vh;max-height:85dvh}
     .sheet{max-height:85vh;max-height:85dvh}
     .sheet-foot{padding-bottom:14px}
-    header h1{max-width:640px;margin:0 auto;padding:0 12px}
+    .head-in{max-width:640px;margin:0 auto;padding:0 12px}
     nav.tabs{justify-content:center}
     nav.tabs button{flex:0 1 213px}
   }
+
+  /* Av/på-reglage */
+  .switch-row{display:flex;align-items:center;gap:14px;padding:10px 0;cursor:pointer}
+  .switch-row .main{flex:1}
+  .switch-row .title{display:block;font-weight:600}
+  .switch-row .sub{display:block;color:var(--muted);font-size:14px;margin-top:2px}
+  .switch{
+    appearance:none;-webkit-appearance:none;flex:none;width:52px;height:32px;border-radius:16px;
+    background:#c9d1db;position:relative;cursor:pointer;transition:background .15s;margin:0;
+  }
+  .switch::after{
+    content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;
+    background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s;
+  }
+  .switch:checked{background:var(--accent)}
+  .switch:checked::after{transform:translateX(20px)}
 
   .placeholder{text-align:center;color:var(--muted);padding:48px 16px}
   .placeholder .big{font-size:44px}
@@ -162,7 +181,8 @@
 </head>
 <body>
 
-<header><h1>Innebandy<span>statistik</span></h1></header>
+<header><div class="head-in"><h1>Innebandy<span>statistik</span></h1>
+  <button class="icon-btn" id="btnSettings" aria-label="Inställningar">⚙️</button></div></header>
 <main id="view"></main>
 
 <nav class="tabs" aria-label="Huvudmeny">
@@ -180,6 +200,8 @@
         <input type="text" id="pName" autocomplete="off" autocapitalize="words" enterkeyhint="next"></label>
       <label class="field"><span>Nummer</span>
         <input type="number" id="pNumber" inputmode="numeric" min="0" max="99" enterkeyhint="done"></label>
+      <label class="field"><span>Smeknamn (valfritt)</span>
+        <input type="text" id="pNick" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
       <div class="field"><span class="hint">Roll</span>
         <div class="seg" id="pRole">
           <button type="button" data-role="ute">Utespelare</button>
@@ -191,6 +213,21 @@
     </div>
     <div class="sheet-foot" id="playerFoot"></div>
   </form>
+</dialog>
+
+<!-- Inställningar -->
+<dialog id="dlgSettings">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Inställningar</h3></div>
+    <div class="sheet-body">
+      <label class="switch-row">
+        <span class="main"><span class="title">Visa smeknamn</span>
+          <span class="sub">Smeknamnet visas i stället för namnet överallt där det finns, även i statistik och delade filer.</span></span>
+        <input type="checkbox" id="setNick" class="switch">
+      </label>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn primary" id="btnSettingsClose">Klar</button></div>
+  </div>
 </dialog>
 
 <!-- Femma: lägg till / ändra -->
@@ -245,9 +282,26 @@ function numBadge(p) {
     : '<span class="num">' + p.number + '</span>';
 }
 
-function playerLabel(p) {
-  return (p.number != null ? '#' + p.number + ' ' : '') + p.name;
+/* "7. Anna Svensson", eller "7. Sanna" när smeknamn visas. */
+function playerLabel(p) { return Core.playerLabel(state, p); }
+function shownName(p) { return Core.displayName(state, p); }
+
+/* Andra raden i truppen: det namn som inte visas som rubrik. */
+function otherName(p) {
+  if (!p.nickname) return '';
+  return state.settings.showNicknames ? p.name : 'Smeknamn: ' + p.nickname;
 }
+
+/* ================= Inställningar ================= */
+$('#btnSettings').addEventListener('click', () => {
+  $('#setNick').checked = !!state.settings.showNicknames;
+  $('#dlgSettings').showModal();
+});
+$('#setNick').addEventListener('change', (e) => {
+  state.settings.showNicknames = e.target.checked;
+  persist(); render();
+});
+$('#btnSettingsClose').addEventListener('click', () => $('#dlgSettings').close());
 
 /* ================= Navigering ================= */
 function setTab(t) {
@@ -284,16 +338,18 @@ function renderTrupp() {
   h += '<div class="card">';
   if (!players.length) h += '<div class="empty-msg">Inga spelare än. Börja med att lägga till truppen.</div>';
   for (const p of players) {
+    const other = otherName(p);
     h += '<button class="row" data-edit-player="' + p.id + '">' + numBadge(p) +
-      '<span class="main"><span class="title">' + esc(p.name) + '</span>' +
-      (p.role === 'mv' ? '<span class="tag">MV</span>' : '') + '</span><span class="chev">›</span></button>';
+      '<span class="main"><span class="title">' + esc(shownName(p)) + '</span>' +
+      (p.role === 'mv' ? '<span class="tag">MV</span>' : '') +
+      (other ? '<div class="sub">' + esc(other) + '</div>' : '') + '</span><span class="chev">›</span></button>';
   }
   h += '</div><button class="btn primary block" data-add-player>+ Lägg till spelare</button>';
 
   if (archived.length) {
     h += '<details class="archived"><summary>Arkiverade spelare (' + archived.length + ')</summary><div class="card">';
     for (const p of archived) {
-      h += '<div class="row">' + numBadge(p) + '<span class="main"><span class="title">' + esc(p.name) +
+      h += '<div class="row">' + numBadge(p) + '<span class="main"><span class="title">' + esc(shownName(p)) +
         '</span><div class="sub">Finns kvar i säsongsstatistiken</div></span>' +
         '<button class="btn link" data-restore-player="' + p.id + '">Återställ</button></div>';
     }
@@ -351,6 +407,7 @@ function openPlayer(id) {
   $('#playerTitle').textContent = p ? 'Ändra spelare' : 'Ny spelare';
   $('#pName').value = p ? p.name : '';
   $('#pNumber').value = p && p.number != null ? p.number : '';
+  $('#pNick').value = p ? p.nickname || '' : '';
   setRole(p ? p.role : 'ute');
   $('#pError').textContent = '';
   $('#playerFoot').innerHTML = p
@@ -375,7 +432,7 @@ $('#playerFoot').addEventListener('click', (e) => {
 
 $('#formPlayer').addEventListener('submit', (e) => {
   e.preventDefault();
-  const fields = { name: $('#pName').value, number: $('#pNumber').value, role: playerRole };
+  const fields = { name: $('#pName').value, number: $('#pNumber').value, nickname: $('#pNick').value, role: playerRole };
   try {
     if (editingPlayer) {
       Core.updatePlayer(state, editingPlayer, fields);
@@ -386,7 +443,7 @@ $('#formPlayer').addEventListener('submit', (e) => {
       const p = Core.addPlayer(state, fields);
       persist(); render();
       toast(playerLabel(p) + ' tillagd.');
-      $('#pName').value = ''; $('#pNumber').value = ''; $('#pError').textContent = '';
+      $('#pName').value = ''; $('#pNumber').value = ''; $('#pNick').value = ''; $('#pError').textContent = '';
       setRole('ute');
       $('#pName').focus();
     }
@@ -441,7 +498,7 @@ let lineShowOthers = false;
 function pickButton(p, note) {
   return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + linePicked.includes(p.id) + '">' +
     '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
-    '<span class="nm">' + esc(p.name) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
+    '<span class="nm">' + esc(shownName(p)) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
 }
 
 function renderLinePick() {

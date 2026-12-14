@@ -273,6 +273,26 @@ test('spelare som blir målvakt tas bort ur sina femmor', () => {
   assert.equal(l.playerIds.includes(p.Anna), false);
 });
 
+test('namnformat "7. Anna Svensson", smeknamn visas bara när inställningen är på', () => {
+  const s = Core.emptyState();
+  const a = Core.addPlayer(s, { name: 'Anna Svensson', number: 7, nickname: ' Sanna ' });
+  const b = Core.addPlayer(s, { name: 'Cia Berg', number: 9 });
+  const c = Core.addPlayer(s, { name: 'Utan Nummer' });
+  assert.equal(a.nickname, 'Sanna');
+  assert.equal(Core.playerLabel(s, a), '7. Anna Svensson');
+  s.settings.showNicknames = true;
+  assert.equal(Core.playerLabel(s, a), '7. Sanna');
+  assert.equal(Core.playerLabel(s, b), '9. Cia Berg');
+  assert.equal(Core.playerLabel(s, c), 'Utan Nummer');
+  Core.updatePlayer(s, a.id, { nickname: '' });
+  assert.equal(Core.playerLabel(s, a), '7. Anna Svensson');
+});
+
+test('äldre sparad data utan inställningar får standardvärden', () => {
+  const old = { getItem() { return JSON.stringify({ players: [], lines: [], matches: [] }); } };
+  assert.deepEqual(Core.load(old).settings, { showNicknames: false });
+});
+
 test('spara och läsa tillbaka ger samma data', () => {
   const { s, m, L1 } = setup();
   Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });

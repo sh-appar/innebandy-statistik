@@ -40,7 +40,12 @@
   }
 
   function emptyState() {
-    return { schema: SCHEMA_VERSION, players: [], lines: [], matches: [] };
+    return { schema: SCHEMA_VERSION, settings: defaultSettings(), players: [], lines: [], matches: [] };
+  }
+
+  /* Inställningar för hela appen. */
+  function defaultSettings() {
+    return { showNicknames: false };
   }
 
   /* ---------- Trupp ---------- */
@@ -64,7 +69,18 @@
       const taken = state.players.find((p) => p.id !== ignoreId && !p.archived && p.number === number);
       if (taken) throw new Error('Nummer ' + number + ' används redan av ' + taken.name + '.');
     }
-    return { name, number, role: fields.role === 'mv' ? 'mv' : 'ute' };
+    const nickname = String(fields.nickname || '').trim();
+    return { name, nickname, number, role: fields.role === 'mv' ? 'mv' : 'ute' };
+  }
+
+  /* Namnet som visas: smeknamnet om inställningen är på och smeknamn finns, annars namnet. */
+  function displayName(state, p) {
+    return state.settings && state.settings.showNicknames && p.nickname ? p.nickname : p.name;
+  }
+
+  /* Namn med tröjnummer, t.ex. "7. Anna Svensson". Används i listor, statistik och delade filer. */
+  function playerLabel(state, p) {
+    return (p.number != null ? p.number + '. ' : '') + displayName(state, p);
   }
 
   /* role: 'ute' (utespelare) eller 'mv' (målvakt). Målvakter ingår aldrig i plus/minus. */
@@ -368,6 +384,7 @@
   function normalize(raw) {
     const s = emptyState();
     if (!raw || typeof raw !== 'object') return s;
+    s.settings = Object.assign(defaultSettings(), raw.settings && typeof raw.settings === 'object' ? raw.settings : {});
     s.players = Array.isArray(raw.players) ? raw.players : [];
     s.lines = Array.isArray(raw.lines) ? raw.lines : [];
     s.matches = Array.isArray(raw.matches) ? raw.matches : [];
@@ -396,6 +413,7 @@
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
     STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, LINE_SIZE,
     uid, todayISO, emptyState,
+    defaultSettings, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
