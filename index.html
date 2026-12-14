@@ -289,7 +289,7 @@ function shownName(p) { return Core.displayName(state, p); }
 /* Andra raden i truppen: det namn som inte visas som rubrik. */
 function otherName(p) {
   if (!p.nickname) return '';
-  return state.settings.showNicknames ? p.name : 'Smeknamn: ' + p.nickname;
+  return state.settings.showNicknames ? p.name : p.nickname;
 }
 
 /* ================= Inställningar ================= */
