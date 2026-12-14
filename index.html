@@ -131,7 +131,8 @@
     text-align:left;display:flex;align-items:center;gap:8px;
   }
   .pick .n{font-weight:700;color:var(--accent);min-width:26px}
-  .pick .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Hela namnet syns: det bryts över flera rader i stället för att klippas. */
+  .pick .nm{flex:1;min-width:0;font-size:15px;line-height:1.2;overflow-wrap:anywhere;hyphens:auto}
   .pick small{display:block;color:var(--muted);font-size:12px}
   .pick[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
   .pick-count{font-weight:600}
