@@ -416,5 +416,13 @@ test('trasig eller tom lagring ger ett tomt läge i stället för krasch', () =>
   assert.deepEqual(Core.load(empty), Core.emptyState());
 });
 
+/* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
+test('index.html hämtar core.js med rätt version', () => {
+  const fs = require('fs'), path = require('path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+  const v = require('crypto').createHash('sha256').update(read('core.js')).digest('hex').slice(0, 8);
+  assert.ok(read('index.html').includes('src="core.js?v=' + v + '"'), 'ändra till core.js?v=' + v + ' i index.html');
+});
+
 console.log('\n' + passed + ' godkända, ' + failed + ' misslyckade');
 process.exit(failed ? 1 : 0);
