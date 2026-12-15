@@ -141,6 +141,11 @@
   details.others .pick small{color:#a15c00}
 
   /* ---------- Match (live) ---------- */
+  .match-row{display:flex;border-top:1px solid var(--line)}
+  .match-row:first-child{border-top:0}
+  .match-row .row{flex:1;min-width:0;border-top:0}
+  .trash{flex:none;width:52px;border:0;border-left:1px solid var(--line);background:none;font-size:18px}
+  .trash:active{background:#fdecec}
   .live-head{display:flex;align-items:center;justify-content:space-between;margin:0 4px}
   .live-head h2{font-size:17px;margin:0;overflow-wrap:anywhere}
   .score{text-align:center;font-size:52px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
@@ -663,10 +668,11 @@ function renderMatchList() {
   h += '<section><div class="sec-head"><h2>Spelade matcher</h2><span class="count">' + list.length + '</span></div><div class="card">';
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
-    h += '<button class="row" data-match="reopen" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+    h += '<div class="match-row"><button class="row" data-match="reopen" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
       '</span><div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
       ' (totalt ' + x.shotsFor + '–' + x.shotsAgainst + ')</div></span>' +
-      '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span><span class="chev">›</span></button>';
+      '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
+      '<button class="trash" data-match="delete" data-value="' + esc(x.id) + '" aria-label="Ta bort matchen mot ' + esc(x.opponent) + '">🗑️</button></div>';
   }
   return h + '</div></section>';
 }
@@ -699,9 +705,21 @@ function renderLive(m) {
     '<button class="btn block" data-match="finish">Avsluta match</button>';
 }
 
+/* Frågar först. Returnerar true om matchen togs bort. */
+function deleteMatch(m) {
+  const s = Core.matchSummary(state, m);
+  if (!confirm('Ta bort matchen mot ' + m.opponent + ' ' + m.date + ' (' + s.goalsFor.total + '–' + s.goalsAgainst.total +
+    ') och all dess statistik? Det går inte att ångra.')) return false;
+  Core.removeMatch(state, m.id);
+  persist(); render();
+  toast('Matchen mot ' + m.opponent + ' är borttagen.');
+  return true;
+}
+
 function matchAction(act, value) {
   const m = Core.activeMatch(state);
   if (act === 'new') return openMatch(null);
+  if (act === 'delete') return deleteMatch(Core.getMatch(state, value));
   if (act === 'reopen') {
     const x = Core.getMatch(state, value);
     if (!confirm('Öppna matchen mot ' + x.opponent + ' igen?')) return;
@@ -773,10 +791,7 @@ $('#mAll').addEventListener('click', () => {
 });
 $('#mCancel').addEventListener('click', () => $('#dlgMatch').close());
 $('#mDelete').addEventListener('click', () => {
-  if (!confirm('Ta bort matchen mot ' + editingMatch.opponent + ' och all dess statistik? Det går inte att ångra.')) return;
-  Core.removeMatch(state, editingMatch.id);
-  persist(); render();
-  $('#dlgMatch').close();
+  if (deleteMatch(editingMatch)) $('#dlgMatch').close();
 });
 $('#formMatch').addEventListener('submit', (e) => {
   e.preventDefault();
