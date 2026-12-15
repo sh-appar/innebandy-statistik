@@ -742,7 +742,7 @@ window.addEventListener('popstate', () => {
 function renderReport(m) {
   const s = Core.matchSummary(state, m);
   return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
-    '<button class="btn link" data-match="edit">Ändra match</button></div>' +
+    (m.finished ? '<button class="btn link" data-match="edit">Ändra match</button>' : '') + '</div>' +
     '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
     '<div class="report-date">' + esc(m.date) + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
