@@ -148,17 +148,18 @@
   .period{background:#fff;margin-bottom:10px}
   .live-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .big{
-    border:0;border-radius:14px;color:#fff;font-weight:700;font-size:18px;min-height:64px;padding:8px;
+    border:0;border-radius:14px;color:#fff;font-weight:700;font-size:18px;min-height:62px;padding:8px;
     display:flex;flex-direction:column;align-items:center;justify-content:center;
   }
-  .big.on{min-height:102px}
-  .big.off{min-height:84px;padding:4px 8px;border:2px solid currentColor}
+  .big.on{min-height:94px}
+  .big.off{min-height:76px;padding:4px 8px;border:2px solid currentColor}
   .big.off.for{background:#fff;color:var(--accent)} .big.off.against{background:#fff;color:#b3261e}
   .big.for{background:var(--accent)} .big.against{background:#b3261e}
   .big.goal.for{background:#0f4fb8} .big.goal.against{background:#861a14}
   .big:active{filter:brightness(.8)}
-  .big .cnt{font-size:36px;line-height:1.1;font-variant-numeric:tabular-nums}
-  .big small{font-weight:500;font-size:13px}
+  .big .cnt{font-size:42px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .team{text-align:center;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:-4px}
+  .team.for{color:var(--accent)} .team.against{color:#b3261e}
 
   .pick-head{display:flex;align-items:center;justify-content:space-between;min-height:36px}
   .pick-head .btn.link{padding:8px 2px;font-size:14px}
@@ -638,11 +639,15 @@ $('#formLine').addEventListener('submit', (e) => {
 });
 
 /* ================= Match ================= */
-const TEAM_LABELS = { for: 'FÖR', against: 'MOT' };
+const KIND_LABELS = { goal: 'Mål', on: 'På mål', off: 'Miss' };   /* Miss = utanför, över eller täckt */
 
-function eventLabel(e) {
-  return (e.type === 'goal' ? 'Mål ' : Core.isOnTarget(e) ? 'Skott på mål ' : 'Skott ej på mål ') + TEAM_LABELS[e.team] +
-    (e.type === 'goal' ? ' (' + Core.STRENGTH_LABELS[e.strength] + ')' : '') + ', ' + Core.PERIOD_SHORT[e.period];
+function teamName(m, team) { return team === 'for' ? 'Vi' : m.opponent; }
+
+/* T.ex. "Miss, IBK Test, P2" eller "Mål (PP), Vi, P1" */
+function eventLabel(m, e) {
+  const kind = e.type === 'goal' ? 'goal' : Core.isOnTarget(e) ? 'on' : 'off';
+  return KIND_LABELS[kind] + (kind === 'goal' ? ' (' + Core.STRENGTH_LABELS[e.strength] + ')' : '') +
+    ', ' + teamName(m, e.team) + ', ' + Core.PERIOD_SHORT[e.period];
 }
 
 function renderMatch() {
@@ -678,10 +683,10 @@ function renderLive(m) {
   const big = (kind, team) => {
     const on = (team === 'for' ? s.onTargetFor : s.onTargetAgainst).perPeriod[m.period];
     const all = (team === 'for' ? s.shotsFor : s.shotsAgainst).perPeriod[m.period];
-    const text = { goal: 'Mål ', on: 'På mål ', off: 'Ej på mål ' }[kind] + TEAM_LABELS[team];
-    return '<button class="big ' + kind + ' ' + team + '" data-match="' + kind + '" data-value="' + team + '">' +
-      (kind === 'goal' ? '' : '<span class="cnt">' + (kind === 'on' ? on : all - on) + '</span>') + '<span>' + text + '</span>' +
-      (kind === 'goal' ? '' : '<small>skott i ' + Core.PERIOD_LABELS[m.period].toLowerCase() + '</small>') + '</button>';
+    const count = kind === 'on' ? on : all - on;
+    const label = KIND_LABELS[kind] + ', ' + teamName(m, team) + (kind === 'goal' ? '' : ': ' + count);
+    return '<button class="big ' + kind + ' ' + team + '" data-match="' + kind + '" data-value="' + team + '" aria-label="' + esc(label) + '">' +
+      (kind === 'goal' ? '' : '<span class="cnt">' + count + '</span>') + '<span>' + KIND_LABELS[kind] + '</span></button>';
   };
   return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><button class="btn link" data-match="edit">Ändra</button></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
@@ -689,8 +694,8 @@ function renderLive(m) {
       shotText(s.onTargetAgainst.total, s.shotsAgainst.total) + '</span></div>' +
     '<div class="seg period">' + Core.PERIODS.map((p) => '<button data-match="period" data-value="' + p + '" aria-label="' + Core.PERIOD_LABELS[p] +
       '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
-    '<div class="live-grid">' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
-    '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + eventLabel(last) : '') + '</button>' +
+    '<div class="live-grid"><div class="team for">Vi</div><div class="team against">' + esc(m.opponent) + '</div>' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
+    '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + esc(eventLabel(m, last)) : '') + '</button>' +
     '<button class="btn block" data-match="finish">Avsluta match</button>';
 }
 
@@ -710,7 +715,7 @@ function matchAction(act, value) {
   else if (act === 'undo') {
     const last = m.events[m.events.length - 1];
     /* Ett mål tar längre tid att registrera om, så där frågar vi först. */
-    if (last.type === 'goal' && !confirm('Ångra ' + eventLabel(last) + '?')) return;
+    if (last.type === 'goal' && !confirm('Ångra ' + eventLabel(m, last) + '?')) return;
     Core.undoLast(m);
   } else if (act === 'finish') {
     if (!confirm('Avsluta matchen? Du kan öppna den igen efteråt.')) return;
@@ -793,7 +798,7 @@ let goal = null;   /* { match, team, strength, onIce } */
 function openGoal(match, team) {
   const onIce = Core.suggestOnIce(match).filter((id) => Core.getPlayer(state, id).role !== 'mv');
   goal = { match, team, strength: 'lika', onIce };
-  $('#gTitle').textContent = 'Mål ' + TEAM_LABELS[team];
+  $('#gTitle').textContent = 'Mål för ' + (team === 'for' ? 'oss' : match.opponent);
   renderGoal();
   $('#dlgGoal').showModal();
   $('#dlgGoal .sheet-body').scrollTop = 0;
@@ -844,7 +849,7 @@ $('#formGoal').addEventListener('submit', (e) => {
     const ev = Core.addEvent(state, goal.match, { type: 'goal', team: goal.team, strength: goal.strength, onIce: goal.onIce });
     persist(); render();
     $('#dlgGoal').close();
-    toast(eventLabel(ev) + ' sparat.');
+    toast('Sparat: ' + eventLabel(goal.match, ev));
   } catch (err) {
     $('#gError').textContent = err.message;
   }
