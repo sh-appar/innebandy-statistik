@@ -281,13 +281,15 @@
   /* Lägger till en händelse.
    *   type:     'goal' eller 'shot'
    *   team:     'for' eller 'against'
+   *   onTarget: bara för skott, false = ej på mål (utanför, över eller täckt)
    *   strength: bara för mål, 'lika' | 'pp' | 'bp'
    *   onIce:    bara för mål i lika numerär, 3–6 utespelare
-   * Ett mål räknas automatiskt även som ett skott i beräkningarna. */
-  function addEvent(state, match, { type, team, strength, onIce, period }) {
+   * Ett mål räknas automatiskt även som ett skott på mål i beräkningarna. */
+  function addEvent(state, match, { type, team, onTarget, strength, onIce, period }) {
     if (type !== 'goal' && type !== 'shot') throw new Error('Okänd händelsetyp.');
     if (team !== 'for' && team !== 'against') throw new Error('Okänt lag.');
     const ev = { id: uid(), type, team, period: period || match.period, at: Date.now() };
+    if (type === 'shot') ev.onTarget = onTarget !== false;
     if (type === 'goal') {
       if (!STRENGTHS.includes(strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
       ev.strength = strength;
@@ -357,10 +359,21 @@
     counts.perPeriod[period] = (counts.perPeriod[period] || 0) + 1;
   }
 
-  /* Sammanställning av en match. */
+  /* Mål och skott på mål. Skott sparade före uppdelningen saknar onTarget och räknas som på mål. */
+  function isOnTarget(e) {
+    return e.type === 'goal' || (e.type === 'shot' && e.onTarget !== false);
+  }
+
+  /* Andel skott på mål i hela procent, eller null om det inte finns några skott. */
+  function onTargetPercent(onTarget, total) {
+    return total ? Math.round((100 * onTarget) / total) : null;
+  }
+
+  /* Sammanställning av en match. shotsFor/shotsAgainst är alla skott, onTarget* är de på mål. */
   function matchSummary(state, match) {
     const goalsFor = emptyCounts(), goalsAgainst = emptyCounts();
     const shotsFor = emptyCounts(), shotsAgainst = emptyCounts();
+    const onTargetFor = emptyCounts(), onTargetAgainst = emptyCounts();
     const plusMinus = {};
     for (const id of match.rosterIds) {
       const p = getPlayer(state, id);
@@ -370,6 +383,7 @@
     for (const e of match.events) {
       const isFor = e.team === 'for';
       if (e.type === 'shot' || e.type === 'goal') bump(isFor ? shotsFor : shotsAgainst, e.period);
+      if (isOnTarget(e)) bump(isFor ? onTargetFor : onTargetAgainst, e.period);
       if (e.type !== 'goal') continue;
       bump(isFor ? goalsFor : goalsAgainst, e.period);
       if (e.strength !== 'lika' || !e.onIce) continue;
@@ -386,7 +400,7 @@
     const usedPeriods = PERIODS.filter(
       (p) => p <= 3 || match.period >= p || match.events.some((e) => e.period === p)
     );
-    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, plusMinus, periods: usedPeriods };
+    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, plusMinus, periods: usedPeriods };
   }
 
   /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
@@ -394,6 +408,7 @@
   function seasonSummary(state) {
     const players = {};
     const matches = [];
+    let onTargetFor = 0, onTargetAgainst = 0;
     let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
 
     const sorted = state.matches.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
@@ -401,12 +416,15 @@
       const s = matchSummary(state, m);
       shotsFor += s.shotsFor.total;
       shotsAgainst += s.shotsAgainst.total;
+      onTargetFor += s.onTargetFor.total;
+      onTargetAgainst += s.onTargetAgainst.total;
       goalsFor += s.goalsFor.total;
       goalsAgainst += s.goalsAgainst.total;
       matches.push({
         id: m.id, date: m.date, opponent: m.opponent,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
         shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
+        onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total,
       });
       for (const id of m.rosterIds) {
         const p = getPlayer(state, id);
@@ -422,7 +440,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, shotsFor, shotsAgainst, goalsFor, goalsAgainst };
+    return { players, matches, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* ---------- Lagring ---------- */
@@ -464,7 +482,7 @@
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
-    matchSummary, seasonSummary,
+    isOnTarget, onTargetPercent, matchSummary, seasonSummary,
     normalize, load, save,
   };
 });

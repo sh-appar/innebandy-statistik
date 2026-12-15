@@ -144,19 +144,24 @@
   .live-head{display:flex;align-items:center;justify-content:space-between;margin:0 4px}
   .live-head h2{font-size:17px;margin:0;overflow-wrap:anywhere}
   .score{text-align:center;font-size:52px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
-  .shots-total{text-align:center;color:var(--muted);margin:0 0 10px}
+  .shots-total{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center;color:var(--muted);font-size:14px;margin:2px 0 10px}
   .period{background:#fff;margin-bottom:10px}
   .live-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .big{
-    border:0;border-radius:14px;color:#fff;font-weight:700;font-size:19px;min-height:84px;padding:10px;
+    border:0;border-radius:14px;color:#fff;font-weight:700;font-size:18px;min-height:64px;padding:8px;
     display:flex;flex-direction:column;align-items:center;justify-content:center;
   }
-  .big.shot{min-height:124px}
+  .big.on{min-height:102px}
+  .big.off{min-height:84px;padding:4px 8px;border:2px solid currentColor}
+  .big.off.for{background:#fff;color:var(--accent)} .big.off.against{background:#fff;color:#b3261e}
   .big.for{background:var(--accent)} .big.against{background:#b3261e}
   .big.goal.for{background:#0f4fb8} .big.goal.against{background:#861a14}
   .big:active{filter:brightness(.8)}
-  .big .cnt{font-size:40px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .big .cnt{font-size:36px;line-height:1.1;font-variant-numeric:tabular-nums}
   .big small{font-weight:500;font-size:13px}
+
+  .pick-head{display:flex;align-items:center;justify-content:space-between;min-height:36px}
+  .pick-head .btn.link{padding:8px 2px;font-size:14px}
 
   /* Vilka var inne: en rad med fem rutor per femma, så att hela truppen får plats på skärmen */
   .ice-group{margin-top:3px}
@@ -170,6 +175,7 @@
   .ice b{font-size:20px;line-height:1.2}
   .ice span{font-size:11px;line-height:1.15;width:100%;overflow-wrap:anywhere;hyphens:auto}
   .ice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  #gStrength button{padding:7px 4px}
   #gStrength button small{display:block;font-weight:400;font-size:12px}
 
   /* ---------- Meddelande ---------- */
@@ -635,7 +641,7 @@ $('#formLine').addEventListener('submit', (e) => {
 const TEAM_LABELS = { for: 'FÖR', against: 'MOT' };
 
 function eventLabel(e) {
-  return (e.type === 'goal' ? 'Mål ' : 'Skott ') + TEAM_LABELS[e.team] +
+  return (e.type === 'goal' ? 'Mål ' : Core.isOnTarget(e) ? 'Skott på mål ' : 'Skott ej på mål ') + TEAM_LABELS[e.team] +
     (e.type === 'goal' ? ' (' + Core.STRENGTH_LABELS[e.strength] + ')' : '') + ', ' + Core.PERIOD_SHORT[e.period];
 }
 
@@ -653,29 +659,37 @@ function renderMatchList() {
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
     h += '<button class="row" data-match="reopen" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      '</span><div class="sub">' + esc(x.date) + ' · Skott ' + x.shotsFor + '–' + x.shotsAgainst + '</div></span>' +
+      '</span><div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+      ' (totalt ' + x.shotsFor + '–' + x.shotsAgainst + ')</div></span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span><span class="chev">›</span></button>';
   }
   return h + '</div></section>';
 }
 
+/* "12 av 20 på mål (60 %)" */
+function shotText(onTarget, total) {
+  return total ? onTarget + ' av ' + total + ' på mål (' + Core.onTargetPercent(onTarget, total) + ' %)' : 'Inga skott än';
+}
+
 function renderLive(m) {
   const s = Core.matchSummary(state, m);
   const last = m.events[m.events.length - 1];
-  const big = (type, team, text) => {
-    const shot = type === 'shot';
-    const n = (team === 'for' ? s.shotsFor : s.shotsAgainst).perPeriod[m.period];
-    return '<button class="big ' + type + ' ' + team + '" data-match="' + type + '" data-value="' + team + '">' +
-      (shot ? '<span class="cnt">' + n + '</span>' : '') + '<span>' + text + '</span>' +
-      (shot ? '<small>i ' + Core.PERIOD_LABELS[m.period].toLowerCase() + '</small>' : '') + '</button>';
+  /* kind: 'goal', 'on' (skott på mål) eller 'off' (skott ej på mål). Antalet gäller vald period. */
+  const big = (kind, team) => {
+    const on = (team === 'for' ? s.onTargetFor : s.onTargetAgainst).perPeriod[m.period];
+    const all = (team === 'for' ? s.shotsFor : s.shotsAgainst).perPeriod[m.period];
+    const text = { goal: 'Mål ', on: 'På mål ', off: 'Ej på mål ' }[kind] + TEAM_LABELS[team];
+    return '<button class="big ' + kind + ' ' + team + '" data-match="' + kind + '" data-value="' + team + '">' +
+      (kind === 'goal' ? '' : '<span class="cnt">' + (kind === 'on' ? on : all - on) + '</span>') + '<span>' + text + '</span>' +
+      (kind === 'goal' ? '' : '<small>skott i ' + Core.PERIOD_LABELS[m.period].toLowerCase() + '</small>') + '</button>';
   };
   return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><button class="btn link" data-match="edit">Ändra</button></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
-    '<p class="shots-total">Skott totalt ' + s.shotsFor.total + '–' + s.shotsAgainst.total + '</p>' +
+    '<div class="shots-total"><span>' + shotText(s.onTargetFor.total, s.shotsFor.total) + '</span><span>' +
+      shotText(s.onTargetAgainst.total, s.shotsAgainst.total) + '</span></div>' +
     '<div class="seg period">' + Core.PERIODS.map((p) => '<button data-match="period" data-value="' + p + '" aria-label="' + Core.PERIOD_LABELS[p] +
       '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
-    '<div class="live-grid">' + big('goal', 'for', 'Mål FÖR') + big('goal', 'against', 'Mål MOT') +
-      big('shot', 'for', 'Skott FÖR') + big('shot', 'against', 'Skott MOT') + '</div>' +
+    '<div class="live-grid">' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
     '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + eventLabel(last) : '') + '</button>' +
     '<button class="btn block" data-match="finish">Avsluta match</button>';
 }
@@ -689,8 +703,8 @@ function matchAction(act, value) {
     x.finished = false;
   } else if (act === 'edit') return openMatch(m);
   else if (act === 'goal') return openGoal(m, value);
-  else if (act === 'shot') {
-    Core.addEvent(state, m, { type: 'shot', team: value });
+  else if (act === 'on' || act === 'off') {
+    Core.addEvent(state, m, { type: 'shot', team: value, onTarget: act === 'on' });
     if (navigator.vibrate) navigator.vibrate(30);
   } else if (act === 'period') m.period = Number(value);
   else if (act === 'undo') {
@@ -794,7 +808,8 @@ function renderGoal() {
     $('#gPick').innerHTML = '<p class="hint">Målet räknas, men påverkar inte plus/minus. Inga spelare behöver väljas.</p>';
     return;
   }
-  $('#gPick').innerHTML = '<p class="hint">Vilka av <b>våra</b> utespelare var inne?</p>' +
+  $('#gPick').innerHTML = '<div class="pick-head"><span class="hint">Vilka av <b>våra</b> utespelare var inne?</span>' +
+    (goal.onIce.length ? '<button type="button" class="btn link" data-clear>Rensa</button>' : '') + '</div>' +
     Core.rosterGroups(state, goal.match).map((g) =>
       '<div class="ice-group">' + (g.lineId
         ? '<button type="button" class="ice-head" data-line="' + g.lineId + '"><span>' + esc(g.name) + '</span><span>Välj hela</span></button>'
@@ -812,7 +827,8 @@ $('#gPick').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const id = b.dataset.ice;
-  if (b.dataset.line) {
+  if (b.hasAttribute('data-clear')) goal.onIce = [];
+  else if (b.dataset.line) {
     goal.onIce = Core.rosterGroups(state, goal.match).find((g) => g.lineId === b.dataset.line).players.map((p) => p.id);
   } else if (goal.onIce.includes(id)) goal.onIce = goal.onIce.filter((x) => x !== id);
   else if (goal.onIce.length >= Core.MAX_ON_ICE) {

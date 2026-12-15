@@ -115,6 +115,35 @@ test('skott delas upp per period, förlängning visas bara när den används', (
   assert.equal(sum.shotsFor.perPeriod[4], 1);
 });
 
+test('skott delas upp i på mål och ej på mål, mål räknas som skott på mål', () => {
+  const { s, m } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'for', onTarget: true });
+  Core.addEvent(s, m, { type: 'shot', team: 'for', onTarget: false });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  m.period = 2;
+  Core.addEvent(s, m, { type: 'shot', team: 'against', onTarget: false });
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.shotsFor.total, 3);
+  assert.equal(sum.onTargetFor.total, 2);
+  assert.equal(sum.shotsAgainst.perPeriod[2], 1);
+  assert.equal(sum.onTargetAgainst.total, 0);
+  const season = Core.seasonSummary(s);
+  assert.deepEqual([season.onTargetFor, season.shotsFor, season.onTargetAgainst, season.shotsAgainst], [2, 3, 0, 1]);
+  assert.equal(season.matches[0].onTargetFor, 2);
+});
+
+test('skott sparade före uppdelningen räknas som på mål', () => {
+  const { s, m } = setup();
+  m.events.push({ id: 'gammal', type: 'shot', team: 'for', period: 1, at: 1 });
+  assert.equal(Core.matchSummary(s, m).onTargetFor.total, 1);
+});
+
+test('andel på mål i hela procent, null utan skott', () => {
+  assert.equal(Core.onTargetPercent(12, 20), 60);
+  assert.equal(Core.onTargetPercent(2, 3), 67);
+  assert.equal(Core.onTargetPercent(0, 0), null);
+});
+
 console.log('Ångra, rätta och förslag');
 
 test('ångra tar bort senaste registreringen och siffrorna följer med', () => {
