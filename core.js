@@ -27,6 +27,9 @@
   const MIN_ON_ICE = 3;
   const MAX_ON_ICE = 6;
 
+  /* Högst så här många spelare i en matchtrupp, målvakter inräknade. */
+  const MAX_ROSTER = 20;
+
   /* ---------- Hjälpfunktioner ---------- */
 
   function uid() {
@@ -196,12 +199,27 @@
 
   /* ---------- Match ---------- */
 
-  function createMatch(state, { opponent, date, rosterIds }) {
+  /* Kontrollerar motståndare och matchtrupp. */
+  function checkMatch(state, { opponent, date, rosterIds }) {
+    const name = String(opponent || '').trim();
+    if (!name) throw new Error('Skriv vilka ni möter.');
+    const ids = Array.from(new Set(rosterIds || [])).filter((id) => getPlayer(state, id));
+    if (ids.length > MAX_ROSTER) {
+      throw new Error('Högst ' + MAX_ROSTER + ' spelare i matchtruppen (du har valt ' + ids.length + ').');
+    }
+    if (ids.filter((id) => getPlayer(state, id).role !== 'mv').length < MIN_ON_ICE) {
+      throw new Error('Välj minst ' + MIN_ON_ICE + ' utespelare.');
+    }
+    return { opponent: name, date: date || todayISO(), rosterIds: ids };
+  }
+
+  function createMatch(state, fields) {
+    const checked = checkMatch(state, fields);
     const match = {
       id: uid(),
-      date: date || todayISO(),
-      opponent: String(opponent || '').trim(),
-      rosterIds: (rosterIds || []).slice(),
+      date: checked.date,
+      opponent: checked.opponent,
+      rosterIds: checked.rosterIds,
       period: 1,
       events: [],
       finished: false,
@@ -213,6 +231,35 @@
 
   function getMatch(state, id) {
     return state.matches.find((m) => m.id === id) || null;
+  }
+
+  /* Ändra motståndare, datum eller trupp. En spelare som redan är registrerad
+   * vid ett mål kan inte tas bort ur truppen, då skulle plus/minus bli fel. */
+  function updateMatch(state, match, fields) {
+    const checked = checkMatch(state, Object.assign({}, match, fields));
+    for (const e of match.events) {
+      const gone = (e.onIce || []).find((id) => !checked.rosterIds.includes(id));
+      if (gone) throw new Error(getPlayer(state, gone).name + ' är registrerad vid ett mål och kan inte tas bort ur matchtruppen.');
+    }
+    return Object.assign(match, checked);
+  }
+
+  function removeMatch(state, id) {
+    state.matches = state.matches.filter((m) => m.id !== id);
+  }
+
+  /* Den pågående matchen, eller null. */
+  function activeMatch(state) {
+    return state.matches.find((m) => !m.finished) || null;
+  }
+
+  /* Matchens utespelare grupperade per femma, spelare utan femma sist. Tomma grupper utelämnas. */
+  function rosterGroups(state, match) {
+    const out = sortedPlayers(state, { includeArchived: true })
+      .filter((p) => p.role !== 'mv' && match.rosterIds.includes(p.id));
+    const groups = state.lines.map((l) => ({ lineId: l.id, name: l.name, players: out.filter((p) => lineOfPlayer(state, p.id) === l) }));
+    groups.push({ lineId: null, name: 'Utan femma', players: out.filter((p) => !lineOfPlayer(state, p.id)) });
+    return groups.filter((g) => g.players.length);
   }
 
   /* Kontrollerar vilka som var inne vid ett mål i lika numerär.
@@ -411,12 +458,12 @@
 
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
-    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, LINE_SIZE,
+    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
     uid, todayISO, emptyState,
     defaultSettings, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
-    createMatch, getMatch, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
+    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
     matchSummary, seasonSummary,
     normalize, load, save,
   };

@@ -194,6 +194,49 @@ test('säsongen summerar plus/minus, matcher och skott över flera matcher', () 
   assert.deepEqual(season.matches.map((x) => x.opponent), ['IBK Test', 'FBC Två']);
 });
 
+console.log('Matchtrupp');
+
+test('match kräver motståndare, minst 3 utespelare och högst 20 spelare', () => {
+  const { s, p, L1 } = setup();
+  assert.throws(() => Core.createMatch(s, { opponent: ' ', rosterIds: L1 }), /möter/);
+  assert.throws(() => Core.createMatch(s, { opponent: 'X', rosterIds: [p.Anna, p.Bea, p.MV] }), /minst 3/);
+  const many = [];
+  for (let i = 0; i < 21; i++) many.push(Core.addPlayer(s, { name: 'P' + i, number: 40 + i }).id);
+  assert.throws(() => Core.createMatch(s, { opponent: 'X', rosterIds: many }), /Högst 20/);
+  assert.equal(Core.createMatch(s, { opponent: 'X', rosterIds: many.slice(0, 20) }).rosterIds.length, 20);
+});
+
+test('ändra match: sen spelare kan läggas till, men inte någon med registrerat mål tas bort', () => {
+  const { s, p, L1 } = setup();
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: L1.concat(p.Fia) });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.updateMatch(s, m, { opponent: 'Y', rosterIds: L1.concat(p.Gun) });
+  assert.equal(m.opponent, 'Y');
+  assert.equal(m.rosterIds.includes(p.Gun), true);
+  assert.throws(() => Core.updateMatch(s, m, { rosterIds: [p.Bea, p.Cia, p.Dina] }), /registrerad vid ett mål/);
+  assert.equal(m.rosterIds.length, 6);
+  assert.equal(m.events.length, 1);
+});
+
+test('pågående match hittas, och borttagen match försvinner ur säsongen', () => {
+  const { s, m } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  assert.equal(Core.activeMatch(s), m);
+  m.finished = true;
+  assert.equal(Core.activeMatch(s), null);
+  Core.removeMatch(s, m.id);
+  assert.equal(Core.seasonSummary(s).shotsFor, 0);
+});
+
+test('utespelarna grupperas per femma, utan femma sist, aldrig målvakt', () => {
+  const { s, p, m, L1 } = setup();
+  Core.addLine(s, { name: 'F1', playerIds: L1 });
+  Core.addLine(s, { name: 'F2', playerIds: [p.Fia, p.Gun] });
+  const g = Core.rosterGroups(s, m);
+  assert.deepEqual(g.map((x) => x.name + ':' + x.players.length), ['F1:5', 'F2:2', 'Utan femma:3']);
+  assert.equal(g.some((x) => x.players.some((q) => q.id === p.MV)), false);
+});
+
 console.log('Trupp och lagring');
 
 test('spelare som finns i en match arkiveras i stället för att tas bort', () => {

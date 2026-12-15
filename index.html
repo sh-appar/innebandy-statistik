@@ -20,7 +20,7 @@
     padding-bottom:calc(72px + env(safe-area-inset-bottom));
   }
   button,input{font:inherit;color:inherit}
-  button{cursor:pointer}
+  button{cursor:pointer;touch-action:manipulation}
 
   /* ---------- Huvud ---------- */
   header{
@@ -110,7 +110,7 @@
   .sheet-foot .btn{flex:1}
   label.field{display:block;margin:10px 0}
   label.field span{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
-  input[type=text],input[type=number]{
+  input[type=text],input[type=number],input[type=date]{
     width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;
     font-size:16px;background:#fff;
   }
@@ -139,6 +139,38 @@
   details.others{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
   details.others summary{color:var(--accent);font-weight:600;padding:10px 0;cursor:pointer}
   details.others .pick small{color:#a15c00}
+
+  /* ---------- Match (live) ---------- */
+  .live-head{display:flex;align-items:center;justify-content:space-between;margin:0 4px}
+  .live-head h2{font-size:17px;margin:0;overflow-wrap:anywhere}
+  .score{text-align:center;font-size:52px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+  .shots-total{text-align:center;color:var(--muted);margin:0 0 10px}
+  .period{background:#fff;margin-bottom:10px}
+  .live-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .big{
+    border:0;border-radius:14px;color:#fff;font-weight:700;font-size:19px;min-height:84px;padding:10px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+  }
+  .big.shot{min-height:124px}
+  .big.for{background:var(--accent)} .big.against{background:#b3261e}
+  .big.goal.for{background:#0f4fb8} .big.goal.against{background:#861a14}
+  .big:active{filter:brightness(.8)}
+  .big .cnt{font-size:40px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .big small{font-weight:500;font-size:13px}
+
+  /* Vilka var inne: en rad med fem rutor per femma, så att hela truppen får plats på skärmen */
+  .ice-group{margin-top:3px}
+  .ice-head{display:flex;align-items:center;justify-content:space-between;min-height:36px;width:100%;border:0;background:none;padding:0 2px;font-weight:600;text-align:left}
+  button.ice-head span:last-child{color:var(--accent);font-size:14px}
+  .ice-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  .ice{
+    border:2px solid var(--line);background:#fff;border-radius:10px;padding:4px 2px;min-height:62px;
+    display:flex;flex-direction:column;align-items:center;text-align:center;
+  }
+  .ice b{font-size:20px;line-height:1.2}
+  .ice span{font-size:11px;line-height:1.15;width:100%;overflow-wrap:anywhere;hyphens:auto}
+  .ice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  #gStrength button small{display:block;font-weight:400;font-size:12px}
 
   /* ---------- Meddelande ---------- */
   .toast{
@@ -246,6 +278,47 @@
   </form>
 </dialog>
 
+<!-- Match: ny / ändra -->
+<dialog id="dlgMatch">
+  <form class="sheet" method="dialog" id="formMatch" novalidate>
+    <div class="sheet-head"><h3 id="matchTitle">Ny match</h3><span class="pick-count" id="mCount"></span></div>
+    <div class="sheet-body">
+      <label class="field"><span>Motståndare</span>
+        <input type="text" id="mOpponent" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
+      <label class="field"><span>Datum</span><input type="date" id="mDate"></label>
+      <div class="sec-head"><span class="hint">Vilka spelar i dag?</span>
+        <button type="button" class="btn link" id="mAll"></button></div>
+      <div class="pick-grid" id="mPick"></div>
+    </div>
+    <p class="error" id="mError" style="margin:0 16px"></p>
+    <div class="sheet-foot">
+      <button type="button" class="btn danger" id="mDelete">Ta bort</button>
+      <button type="button" class="btn" id="mCancel">Avbryt</button>
+      <button type="submit" class="btn primary" id="mSave">Starta match</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Mål: spelform och vilka som var inne -->
+<dialog id="dlgGoal">
+  <form class="sheet" method="dialog" id="formGoal" novalidate>
+    <div class="sheet-head"><h3 id="gTitle"></h3><span class="pick-count" id="gCount"></span></div>
+    <div class="sheet-body">
+      <div class="seg" id="gStrength">
+        <button type="button" data-strength="lika">Lika<small>ingen utvisning</small></button>
+        <button type="button" data-strength="pp">PP<small>vi är fler</small></button>
+        <button type="button" data-strength="bp">BP<small>vi är färre</small></button>
+      </div>
+      <div id="gPick"></div>
+    </div>
+    <p class="error" id="gError" style="margin:0 16px"></p>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="gCancel">Avbryt</button>
+      <button type="submit" class="btn primary">Spara mål</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="core.js"></script>
@@ -319,8 +392,9 @@ document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('
 function render() {
   const v = $('#view');
   if (tab === 'trupp') v.innerHTML = renderTrupp();
-  else if (tab === 'match') v.innerHTML = placeholder('🏒', 'Matchvyn byggs i steg 3.');
+  else if (tab === 'match') v.innerHTML = renderMatch();
   else v.innerHTML = placeholder('📊', 'Säsongsvyn byggs i steg 5.');
+  updateWakeLock();
 }
 
 function placeholder(icon, text) {
@@ -380,6 +454,7 @@ $('#view').addEventListener('click', (e) => {
   else if (t.dataset.restorePlayer) restore(t.dataset.restorePlayer);
   else if (t.hasAttribute('data-add-line')) openLine(null);
   else if (t.dataset.editLine) openLine(t.dataset.editLine);
+  else if (t.dataset.match) matchAction(t.dataset.match, t.dataset.value);
 });
 
 function restore(id) {
@@ -496,8 +571,8 @@ function otherLineOf(playerId) {
  * Väljs en spelare därifrån flyttas den hit när femman sparas. */
 let lineShowOthers = false;
 
-function pickButton(p, note) {
-  return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + linePicked.includes(p.id) + '">' +
+function pickButton(p, note, picked) {
+  return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + picked.includes(p.id) + '">' +
     '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
     '<span class="nm">' + esc(shownName(p)) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
 }
@@ -507,11 +582,11 @@ function renderLinePick() {
   const free = outfield.filter((p) => !otherLineOf(p.id));
   const taken = outfield.filter((p) => otherLineOf(p.id));
   let h = free.length
-    ? '<div class="pick-grid">' + free.map((p) => pickButton(p, '')).join('') + '</div>'
+    ? '<div class="pick-grid">' + free.map((p) => pickButton(p, '', linePicked)).join('') + '</div>'
     : '<p class="hint">Alla utespelare ingår redan i en femma.</p>';
   if (taken.length) {
     h += '<details class="others"' + (lineShowOthers ? ' open' : '') + '><summary>Flytta hit från en annan femma (' + taken.length + ')</summary>' +
-      '<div class="pick-grid">' + taken.map((p) => pickButton(p, 'Flyttas från ' + otherLineOf(p.id))).join('') + '</div></details>';
+      '<div class="pick-grid">' + taken.map((p) => pickButton(p, 'Flyttas från ' + otherLineOf(p.id), linePicked)).join('') + '</div></details>';
   }
   $('#linePick').innerHTML = h;
   const det = $('#linePick details');
@@ -556,8 +631,229 @@ $('#formLine').addEventListener('submit', (e) => {
   }
 });
 
+/* ================= Match ================= */
+const TEAM_LABELS = { for: 'FÖR', against: 'MOT' };
+
+function eventLabel(e) {
+  return (e.type === 'goal' ? 'Mål ' : 'Skott ') + TEAM_LABELS[e.team] +
+    (e.type === 'goal' ? ' (' + Core.STRENGTH_LABELS[e.strength] + ')' : '') + ', ' + Core.PERIOD_SHORT[e.period];
+}
+
+function renderMatch() {
+  const m = Core.activeMatch(state);
+  return m ? renderLive(m) : renderMatchList();
+}
+
+function renderMatchList() {
+  const enough = Core.sortedPlayers(state).filter((p) => p.role === 'ute').length >= Core.MIN_ON_ICE;
+  let h = '<section><button class="btn primary block" data-match="new"' + (enough ? '' : ' disabled') + '>+ Ny match</button>' +
+    (enough ? '' : '<p class="hint">Lägg först till minst ' + Core.MIN_ON_ICE + ' utespelare under Trupp.</p>') + '</section>';
+  const list = Core.seasonSummary(state).matches.reverse();
+  h += '<section><div class="sec-head"><h2>Spelade matcher</h2><span class="count">' + list.length + '</span></div><div class="card">';
+  if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
+  for (const x of list) {
+    h += '<button class="row" data-match="reopen" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+      '</span><div class="sub">' + esc(x.date) + ' · Skott ' + x.shotsFor + '–' + x.shotsAgainst + '</div></span>' +
+      '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span><span class="chev">›</span></button>';
+  }
+  return h + '</div></section>';
+}
+
+function renderLive(m) {
+  const s = Core.matchSummary(state, m);
+  const last = m.events[m.events.length - 1];
+  const big = (type, team, text) => {
+    const shot = type === 'shot';
+    const n = (team === 'for' ? s.shotsFor : s.shotsAgainst).perPeriod[m.period];
+    return '<button class="big ' + type + ' ' + team + '" data-match="' + type + '" data-value="' + team + '">' +
+      (shot ? '<span class="cnt">' + n + '</span>' : '') + '<span>' + text + '</span>' +
+      (shot ? '<small>i ' + Core.PERIOD_LABELS[m.period].toLowerCase() + '</small>' : '') + '</button>';
+  };
+  return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><button class="btn link" data-match="edit">Ändra</button></div>' +
+    '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
+    '<p class="shots-total">Skott totalt ' + s.shotsFor.total + '–' + s.shotsAgainst.total + '</p>' +
+    '<div class="seg period">' + Core.PERIODS.map((p) => '<button data-match="period" data-value="' + p + '" aria-label="' + Core.PERIOD_LABELS[p] +
+      '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
+    '<div class="live-grid">' + big('goal', 'for', 'Mål FÖR') + big('goal', 'against', 'Mål MOT') +
+      big('shot', 'for', 'Skott FÖR') + big('shot', 'against', 'Skott MOT') + '</div>' +
+    '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + eventLabel(last) : '') + '</button>' +
+    '<button class="btn block" data-match="finish">Avsluta match</button>';
+}
+
+function matchAction(act, value) {
+  const m = Core.activeMatch(state);
+  if (act === 'new') return openMatch(null);
+  if (act === 'reopen') {
+    const x = Core.getMatch(state, value);
+    if (!confirm('Öppna matchen mot ' + x.opponent + ' igen?')) return;
+    x.finished = false;
+  } else if (act === 'edit') return openMatch(m);
+  else if (act === 'goal') return openGoal(m, value);
+  else if (act === 'shot') {
+    Core.addEvent(state, m, { type: 'shot', team: value });
+    if (navigator.vibrate) navigator.vibrate(30);
+  } else if (act === 'period') m.period = Number(value);
+  else if (act === 'undo') {
+    const last = m.events[m.events.length - 1];
+    /* Ett mål tar längre tid att registrera om, så där frågar vi först. */
+    if (last.type === 'goal' && !confirm('Ångra ' + eventLabel(last) + '?')) return;
+    Core.undoLast(m);
+  } else if (act === 'finish') {
+    if (!confirm('Avsluta matchen? Du kan öppna den igen efteråt.')) return;
+    m.finished = true;
+  }
+  persist(); render();
+}
+
+/* ---------- Dialog: ny match / ändra match ---------- */
+let editingMatch = null;
+let matchPicked = [];
+
+/* Arkiverade spelare visas bara om de redan är med i matchen. */
+function matchCandidates() {
+  return Core.sortedPlayers(state, { includeArchived: true })
+    .filter((p) => !p.archived || (editingMatch && editingMatch.rosterIds.includes(p.id)));
+}
+
+function openMatch(m) {
+  editingMatch = m;
+  const all = matchCandidates().map((p) => p.id);
+  const prev = Core.seasonSummary(state).matches.pop();
+  /* Förval: samma trupp som i senaste matchen, annars alla. */
+  matchPicked = (m ? m.rosterIds : prev ? Core.getMatch(state, prev.id).rosterIds : all).filter((id) => all.includes(id));
+  $('#matchTitle').textContent = m ? 'Ändra match' : 'Ny match';
+  $('#mSave').textContent = m ? 'Spara' : 'Starta match';
+  $('#mDelete').hidden = !m;
+  $('#mOpponent').value = m ? m.opponent : '';
+  $('#mDate').value = m ? m.date : Core.todayISO();
+  $('#mError').textContent = '';
+  renderMatchPick();
+  $('#dlgMatch').showModal();
+}
+
+function renderMatchPick() {
+  const players = matchCandidates();
+  $('#mPick').innerHTML = players.map((p) => pickButton(p, p.role === 'mv' ? 'Målvakt' : '', matchPicked)).join('');
+  $('#mCount').textContent = matchPicked.length + ' valda (max ' + Core.MAX_ROSTER + ')';
+  $('#mCount').style.color = matchPicked.length > Core.MAX_ROSTER ? 'var(--danger)' : '';
+  $('#mAll').textContent = matchPicked.length === players.length ? 'Avmarkera alla' : 'Välj alla';
+}
+
+$('#mPick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  const id = b.dataset.pick;
+  matchPicked = matchPicked.includes(id) ? matchPicked.filter((x) => x !== id) : matchPicked.concat(id);
+  $('#mError').textContent = '';
+  renderMatchPick();
+});
+$('#mAll').addEventListener('click', () => {
+  const all = matchCandidates().map((p) => p.id);
+  matchPicked = matchPicked.length === all.length ? [] : all;
+  renderMatchPick();
+});
+$('#mCancel').addEventListener('click', () => $('#dlgMatch').close());
+$('#mDelete').addEventListener('click', () => {
+  if (!confirm('Ta bort matchen mot ' + editingMatch.opponent + ' och all dess statistik? Det går inte att ångra.')) return;
+  Core.removeMatch(state, editingMatch.id);
+  persist(); render();
+  $('#dlgMatch').close();
+});
+$('#formMatch').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, rosterIds: matchPicked };
+  try {
+    if (editingMatch) Core.updateMatch(state, editingMatch, fields);
+    else Core.createMatch(state, fields);
+    persist(); render();
+    $('#dlgMatch').close();
+    window.scrollTo(0, 0);
+  } catch (err) {
+    $('#mError').textContent = err.message;
+  }
+});
+
+/* ---------- Dialog: mål ---------- */
+let goal = null;   /* { match, team, strength, onIce } */
+
+function openGoal(match, team) {
+  const onIce = Core.suggestOnIce(match).filter((id) => Core.getPlayer(state, id).role !== 'mv');
+  goal = { match, team, strength: 'lika', onIce };
+  $('#gTitle').textContent = 'Mål ' + TEAM_LABELS[team];
+  renderGoal();
+  $('#dlgGoal').showModal();
+  $('#dlgGoal .sheet-body').scrollTop = 0;
+}
+
+function renderGoal() {
+  const even = goal.strength === 'lika';
+  document.querySelectorAll('#gStrength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.strength === goal.strength)));
+  $('#gError').textContent = '';
+  $('#gCount').textContent = even ? goal.onIce.length + ' inne' : '';
+  if (!even) {
+    $('#gPick').innerHTML = '<p class="hint">Målet räknas, men påverkar inte plus/minus. Inga spelare behöver väljas.</p>';
+    return;
+  }
+  $('#gPick').innerHTML = '<p class="hint">Vilka av <b>våra</b> utespelare var inne?</p>' +
+    Core.rosterGroups(state, goal.match).map((g) =>
+      '<div class="ice-group">' + (g.lineId
+        ? '<button type="button" class="ice-head" data-line="' + g.lineId + '"><span>' + esc(g.name) + '</span><span>Välj hela</span></button>'
+        : '<div class="ice-head"><span>' + esc(g.name) + '</span></div>') +
+      '<div class="ice-row">' + g.players.map((p) =>
+        '<button type="button" class="ice" data-ice="' + p.id + '" aria-pressed="' + goal.onIce.includes(p.id) + '"><b>' +
+        (p.number != null ? p.number : '–') + '</b><span>' + esc(shownName(p)) + '</span></button>').join('') + '</div></div>').join('');
+}
+
+$('#gStrength').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) { goal.strength = b.dataset.strength; renderGoal(); }
+});
+$('#gPick').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const id = b.dataset.ice;
+  if (b.dataset.line) {
+    goal.onIce = Core.rosterGroups(state, goal.match).find((g) => g.lineId === b.dataset.line).players.map((p) => p.id);
+  } else if (goal.onIce.includes(id)) goal.onIce = goal.onIce.filter((x) => x !== id);
+  else if (goal.onIce.length >= Core.MAX_ON_ICE) {
+    $('#gError').textContent = 'Högst ' + Core.MAX_ON_ICE + ' kan vara inne. Ta bort någon först.';
+    return;
+  } else goal.onIce = goal.onIce.concat(id);
+  renderGoal();
+});
+$('#gCancel').addEventListener('click', () => $('#dlgGoal').close());
+$('#formGoal').addEventListener('submit', (e) => {
+  e.preventDefault();
+  try {
+    const ev = Core.addEvent(state, goal.match, { type: 'goal', team: goal.team, strength: goal.strength, onIce: goal.onIce });
+    persist(); render();
+    $('#dlgGoal').close();
+    toast(eventLabel(ev) + ' sparat.');
+  } catch (err) {
+    $('#gError').textContent = err.message;
+  }
+});
+
+/* ---------- Håll skärmen tänd under match ---------- */
+let wakeLock = null;
+async function updateWakeLock() {
+  const want = () => tab === 'match' && !!Core.activeMatch(state) && document.visibilityState === 'visible';
+  if (!navigator.wakeLock) return;
+  try {
+    if (want() && !wakeLock) {
+      wakeLock = 'väntar';
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    }
+    if (!want() && wakeLock && wakeLock.release) { const l = wakeLock; wakeLock = null; await l.release(); }
+  } catch (e) { wakeLock = null; }   /* t.ex. batterisparläge: skärmen släcks som vanligt */
+}
+document.addEventListener('visibilitychange', updateWakeLock);
+
 /* ================= Start ================= */
-setTab('trupp');
+/* Pågår en match öppnas den direkt, t.ex. om appen har stängts av misstag. */
+setTab(Core.activeMatch(state) ? 'match' : 'trupp');
 </script>
 </body>
 </html>
