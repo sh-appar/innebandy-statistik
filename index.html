@@ -11,6 +11,7 @@
     --accent:#1f6feb; --accent-soft:#e8f0fe; --danger:#d62828; --good:#1a7f37;
     --radius:12px;
   }
+  [hidden]{display:none!important}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0}
   body{
@@ -184,6 +185,33 @@
   #gStrength button{padding:7px 4px}
   #gStrength button small{display:block;font-weight:400;font-size:12px}
 
+  /* ---------- Matchrapport (paus och efter match) ---------- */
+  .btn-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .report-date{text-align:center;color:var(--muted);font-size:14px;margin-bottom:12px}
+  .stats{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+  .stats th,.stats td{padding:6px 2px;text-align:center;font-size:15px}
+  .stats th:first-child{width:30%;text-align:left;padding-left:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .stats thead th{color:var(--muted);font-size:13px}
+  .stats .metric th{border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+  .stats .for th{color:var(--accent)} .stats .against th{color:#b3261e}
+  .stats td:last-child{font-weight:700}
+  .pm{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .pm th,.pm td{padding:9px 6px;border-top:1px solid var(--line);text-align:center;width:48px}
+  .pm thead th{border-top:0;color:var(--muted);font-size:13px}
+  .pm th:first-child{text-align:left;padding-left:14px;width:auto;overflow-wrap:anywhere}
+  .pm tbody th{font-weight:400}
+  .pm .net{font-weight:700;width:60px;padding-right:14px}
+  .pos{color:var(--good)} .neg{color:var(--danger)}
+  .goal-score{flex:none;min-width:44px;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+  .goal-score.for{color:var(--accent)} .goal-score.against{color:#b3261e}
+  #dlgGoal .seg{margin-bottom:8px}
+  .step-row{display:flex;align-items:center;gap:10px;padding:5px 0}
+  .step-row .main{flex:1}
+  .step-row .btn{width:56px;padding:0;font-size:24px}
+  .step-row b{min-width:36px;text-align:center;font-size:20px;font-variant-numeric:tabular-nums}
+  .step-team.t-for{color:var(--accent)} .step-team.t-against{color:#b3261e}
+  .step-team{font-weight:700;margin:14px 0 2px}
+
   /* ---------- Meddelande ---------- */
   .toast{
     position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -316,6 +344,10 @@
   <form class="sheet" method="dialog" id="formGoal" novalidate>
     <div class="sheet-head"><h3 id="gTitle"></h3><span class="pick-count" id="gCount"></span></div>
     <div class="sheet-body">
+      <div id="gFix">
+        <div class="seg" id="gTeam"></div>
+        <div class="seg" id="gPeriod"></div>
+      </div>
       <div class="seg" id="gStrength">
         <button type="button" data-strength="lika">Lika<small>ingen utvisning</small></button>
         <button type="button" data-strength="pp">PP<small>vi är fler</small></button>
@@ -325,10 +357,24 @@
     </div>
     <p class="error" id="gError" style="margin:0 16px"></p>
     <div class="sheet-foot">
+      <button type="button" class="btn danger" id="gDelete">Ta bort</button>
       <button type="button" class="btn" id="gCancel">Avbryt</button>
       <button type="submit" class="btn primary">Spara mål</button>
     </div>
   </form>
+</dialog>
+
+<!-- Rätta skott -->
+<dialog id="dlgShots">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Rätta skott</h3></div>
+    <div class="sheet-body">
+      <div class="seg" id="sPeriod"></div>
+      <div id="sRows"></div>
+      <p class="hint">Mål räknas som skott på mål automatiskt och ingår inte här. Miss = utanför, över eller täckt.</p>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn primary" id="sClose">Klar</button></div>
+  </div>
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -392,6 +438,7 @@ $('#btnSettingsClose').addEventListener('click', () => $('#dlgSettings').close()
 /* ================= Navigering ================= */
 function setTab(t) {
   tab = t;
+  leaveReport();
   document.querySelectorAll('nav.tabs button').forEach((b) => {
     if (b.dataset.tab === t) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -656,9 +703,143 @@ function eventLabel(m, e) {
 }
 
 function renderMatch() {
+  const r = reportMatch();
+  if (r) return renderReport(r);
   const m = Core.activeMatch(state);
   return m ? renderLive(m) : renderMatchList();
 }
+
+/* ---------- Matchrapport: pausvy under match, statistik och rättningar efteråt ---------- */
+let reportId = null;
+
+function reportMatch() { return reportId ? Core.getMatch(state, reportId) : null; }
+
+/* Rapporten får ett eget steg i historiken, så att telefonens bakåtknapp går tillbaka i stället för att stänga appen. */
+function openReport(id) {
+  reportId = id;
+  history.pushState({ report: true }, '');
+  render();
+  window.scrollTo(0, 0);
+}
+function leaveReport() {
+  if (!reportId) return;
+  reportId = null;
+  if (history.state && history.state.report) history.back();
+}
+function closeReport() {
+  leaveReport();
+  render();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', () => {
+  if (!reportId) return;
+  reportId = null;
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  render();
+  window.scrollTo(0, 0);
+});
+
+function renderReport(m) {
+  const s = Core.matchSummary(state, m);
+  return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
+    '<button class="btn link" data-match="edit">Ändra match</button></div>' +
+    '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
+    '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
+    '<div class="report-date">' + esc(m.date) + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
+    '<section><div class="card">' + statsTable(m, s) + '</div>' +
+    '<button class="btn block" data-match="shots">Rätta skott</button></section>' +
+    '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
+    '<div class="card">' + goalRows(m) + '</div>' +
+    '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
+    '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
+    '<div class="card">' + plusMinusTable(s) + '</div></section>' +
+    (m.finished ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
+}
+
+/* En kolumn per period plus hela matchen. Perioder som inte har börjat visas med streck. */
+function statsTable(m, s) {
+  const started = (p) => m.finished || p <= m.period || m.events.some((e) => e.period === p);
+  const metric = (title, value) => '<tr class="metric"><th colspan="' + (s.periods.length + 2) + '" scope="rowgroup">' + title + '</th></tr>' +
+    ['for', 'against'].map((team) => '<tr class="' + team + '"><th scope="row">' + esc(teamName(m, team)) + '</th>' +
+      s.periods.map((p) => '<td>' + (started(p) ? value(team, (c) => c.perPeriod[p]) : '–') + '</td>').join('') +
+      '<td>' + value(team, (c) => c.total) + '</td></tr>').join('');
+  const goals = { for: s.goalsFor, against: s.goalsAgainst };
+  const on = { for: s.onTargetFor, against: s.onTargetAgainst };
+  const all = { for: s.shotsFor, against: s.shotsAgainst };
+  return '<table class="stats"><thead><tr><th></th>' + s.periods.map((p) => '<th scope="col">' + Core.PERIOD_SHORT[p] + '</th>').join('') +
+    '<th scope="col">Totalt</th></tr></thead><tbody>' +
+    metric('Mål', (t, get) => get(goals[t])) +
+    metric('Skott på mål', (t, get) => get(on[t])) +
+    metric('Alla skott', (t, get) => get(all[t])) +
+    metric('Andel på mål', (t, get) => {
+      const pct = Core.onTargetPercent(get(on[t]), get(all[t]));
+      return pct === null ? '–' : pct + ' %';
+    }) + '</tbody></table>';
+}
+
+function goalRows(m) {
+  const goals = Core.goalList(m);
+  if (!goals.length) return '<div class="empty-msg">Inga mål än.</div>';
+  const players = Core.sortedPlayers(state, { includeArchived: true });
+  return goals.map(({ event: e, goalsFor, goalsAgainst }) => {
+    const names = players.filter((p) => (e.onIce || []).includes(p.id)).map(playerLabel);
+    return '<button class="row" data-match="editgoal" data-value="' + esc(e.id) + '"><span class="goal-score ' + e.team + '">' + goalsFor + '–' + goalsAgainst +
+      '</span><span class="main"><span class="title">' + esc(teamName(m, e.team)) + '</span><div class="sub">' + Core.PERIOD_SHORT[e.period] + ' · ' +
+      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : '') + '</div></span><span class="chev">›</span></button>';
+  }).join('');
+}
+
+function plusMinusTable(s) {
+  const rows = Core.sortedPlayers(state, { includeArchived: true }).filter((p) => s.plusMinus[p.id])
+    .sort((a, b) => s.plusMinus[b.id].net - s.plusMinus[a.id].net);
+  return '<table class="pm"><thead><tr><th scope="col">Spelare</th><th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
+    rows.map((p) => {
+      const x = s.plusMinus[p.id];
+      return '<tr><th scope="row">' + esc(playerLabel(p)) + '</th><td>' + x.plus + '</td><td>' + x.minus + '</td><td class="net ' +
+        (x.net > 0 ? 'pos">+' + x.net : x.net < 0 ? 'neg">−' + -x.net : '">0') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+/* ---------- Dialog: rätta skott ---------- */
+let shotFix = null;   /* { match, period } */
+
+function periodButtons(selected) {
+  return Core.PERIODS.map((p) => '<button type="button" data-period="' + p + '" aria-label="' + Core.PERIOD_LABELS[p] +
+    '" aria-pressed="' + (p === selected) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('');
+}
+
+function openShots(m) {
+  shotFix = { match: m, period: m.finished ? 1 : m.period };
+  renderShots();
+  $('#dlgShots').showModal();
+}
+
+function renderShots() {
+  const { match, period } = shotFix;
+  $('#sPeriod').innerHTML = periodButtons(period);
+  $('#sRows').innerHTML = ['for', 'against'].map((team) => '<div class="step-team t-' + team + '">' + esc(teamName(match, team)) + '</div>' +
+    ['on', 'off'].map((kind) => {
+      const n = match.events.filter((e) => e.type === 'shot' && e.team === team && e.period === period && Core.isOnTarget(e) === (kind === 'on')).length;
+      const what = KIND_LABELS[kind] + ', ' + esc(teamName(match, team));
+      const btn = (step, sign, word) => '<button type="button" class="btn" data-step="' + step + '" data-team="' + team + '" data-kind="' + kind +
+        '" aria-label="' + word + ' ' + what + '"' + (step < 0 && !n ? ' disabled' : '') + '>' + sign + '</button>';
+      return '<div class="step-row"><span class="main">' + KIND_LABELS[kind] + '</span>' + btn(-1, '−', 'Minska') + '<b>' + n + '</b>' + btn(1, '+', 'Öka') + '</div>';
+    }).join('')).join('');
+}
+
+$('#sPeriod').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) { shotFix.period = Number(b.dataset.period); renderShots(); }
+});
+$('#sRows').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const shot = { team: b.dataset.team, onTarget: b.dataset.kind === 'on', period: shotFix.period };
+  if (b.dataset.step === '1') Core.addEvent(state, shotFix.match, Object.assign({ type: 'shot' }, shot));
+  else Core.removeShot(shotFix.match, shot);
+  persist(); render(); renderShots();
+});
+$('#sClose').addEventListener('click', () => $('#dlgShots').close());
 
 function renderMatchList() {
   const enough = Core.sortedPlayers(state).filter((p) => p.role === 'ute').length >= Core.MIN_ON_ICE;
@@ -668,7 +849,7 @@ function renderMatchList() {
   h += '<section><div class="sec-head"><h2>Spelade matcher</h2><span class="count">' + list.length + '</span></div><div class="card">';
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
-    h += '<div class="match-row"><button class="row" data-match="reopen" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+    h += '<div class="match-row"><button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
       '</span><div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
       ' (totalt ' + x.shotsFor + '–' + x.shotsAgainst + ')</div></span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
@@ -702,7 +883,8 @@ function renderLive(m) {
       '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
     '<div class="live-grid"><div class="team for">Vi</div><div class="team against">' + esc(m.opponent) + '</div>' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
     '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + esc(eventLabel(m, last)) : '') + '</button>' +
-    '<button class="btn block" data-match="finish">Avsluta match</button>';
+    '<div class="btn-pair"><button class="btn block" data-match="report">📊 Pausvy</button>' +
+    '<button class="btn block" data-match="finish">Avsluta match</button></div>';
 }
 
 /* Frågar först. Returnerar true om matchen togs bort. */
@@ -711,19 +893,27 @@ function deleteMatch(m) {
   if (!confirm('Ta bort matchen mot ' + m.opponent + ' ' + m.date + ' (' + s.goalsFor.total + '–' + s.goalsAgainst.total +
     ') och all dess statistik? Det går inte att ångra.')) return false;
   Core.removeMatch(state, m.id);
+  leaveReport();
   persist(); render();
   toast('Matchen mot ' + m.opponent + ' är borttagen.');
   return true;
 }
 
 function matchAction(act, value) {
-  const m = Core.activeMatch(state);
+  const m = reportMatch() || Core.activeMatch(state);
   if (act === 'new') return openMatch(null);
   if (act === 'delete') return deleteMatch(Core.getMatch(state, value));
+  if (act === 'open') return openReport(value);
+  if (act === 'report') return openReport(m.id);
+  if (act === 'close') return closeReport();
+  if (act === 'shots') return openShots(m);
+  if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
+  if (act === 'editgoal') return openGoal(m, null, { event: m.events.find((e) => e.id === value) });
   if (act === 'reopen') {
-    const x = Core.getMatch(state, value);
-    if (!confirm('Öppna matchen mot ' + x.opponent + ' igen?')) return;
-    x.finished = false;
+    if (!confirm('Fortsätta matchen mot ' + m.opponent + '? Den öppnas i matchvyn igen.')) return;
+    m.finished = false;
+    persist();
+    return closeReport();
   } else if (act === 'edit') return openMatch(m);
   else if (act === 'goal') return openGoal(m, value);
   else if (act === 'on' || act === 'off') {
@@ -738,6 +928,8 @@ function matchAction(act, value) {
   } else if (act === 'finish') {
     if (!confirm('Avsluta matchen? Du kan öppna den igen efteråt.')) return;
     m.finished = true;
+    persist();
+    return openReport(m.id);
   }
   persist(); render();
 }
@@ -808,12 +1000,19 @@ $('#formMatch').addEventListener('submit', (e) => {
 });
 
 /* ---------- Dialog: mål ---------- */
-let goal = null;   /* { match, team, strength, onIce } */
+let goal = null;   /* { match, event, fix, team, period, strength, onIce } */
 
-function openGoal(match, team) {
-  const onIce = Core.suggestOnIce(match).filter((id) => Core.getPlayer(state, id).role !== 'mv');
-  goal = { match, team, strength: 'lika', onIce };
-  $('#gTitle').textContent = 'Mål för ' + (team === 'for' ? 'oss' : match.opponent);
+/* Live: bara lag. Rättning: event = målet som ändras, fix = lägg till ett mål som saknas.
+ * Vid rättning går det även att välja lag och period. */
+function openGoal(match, team, { event, fix } = {}) {
+  const onIce = (event ? event.onIce || [] : fix ? [] : Core.suggestOnIce(match))
+    .filter((id) => Core.getPlayer(state, id).role !== 'mv');
+  goal = event
+    ? { match, event, fix: true, team: event.team, period: event.period, strength: event.strength, onIce }
+    : { match, event: null, fix: !!fix, team, period: match.period, strength: 'lika', onIce };
+  $('#gTitle').textContent = event ? 'Ändra mål' : fix ? 'Lägg till mål' : 'Mål för ' + (team === 'for' ? 'oss' : match.opponent);
+  $('#gFix').hidden = !goal.fix;
+  $('#gDelete').hidden = !event;
   renderGoal();
   $('#dlgGoal').showModal();
   $('#dlgGoal .sheet-body').scrollTop = 0;
@@ -821,6 +1020,11 @@ function openGoal(match, team) {
 
 function renderGoal() {
   const even = goal.strength === 'lika';
+  if (goal.fix) {
+    $('#gTeam').innerHTML = ['for', 'against'].map((t) => '<button type="button" data-team="' + t + '" aria-pressed="' + (t === goal.team) + '">' +
+      esc(teamName(goal.match, t)) + '</button>').join('');
+    $('#gPeriod').innerHTML = periodButtons(goal.period);
+  }
   document.querySelectorAll('#gStrength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.strength === goal.strength)));
   $('#gError').textContent = '';
   $('#gCount').textContent = even ? goal.onIce.length + ' inne' : '';
@@ -839,6 +1043,20 @@ function renderGoal() {
         (p.number != null ? p.number : '–') + '</b><span>' + esc(shownName(p)) + '</span></button>').join('') + '</div></div>').join('');
 }
 
+$('#gFix').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.team) goal.team = b.dataset.team;
+  else goal.period = Number(b.dataset.period);
+  renderGoal();
+});
+$('#gDelete').addEventListener('click', () => {
+  if (!confirm('Ta bort ' + eventLabel(goal.match, goal.event) + '?')) return;
+  Core.removeEvent(goal.match, goal.event.id);
+  persist(); render();
+  $('#dlgGoal').close();
+  toast('Målet är borttaget.');
+});
 $('#gStrength').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) { goal.strength = b.dataset.strength; renderGoal(); }
@@ -861,7 +1079,10 @@ $('#gCancel').addEventListener('click', () => $('#dlgGoal').close());
 $('#formGoal').addEventListener('submit', (e) => {
   e.preventDefault();
   try {
-    const ev = Core.addEvent(state, goal.match, { type: 'goal', team: goal.team, strength: goal.strength, onIce: goal.onIce });
+    const fields = { team: goal.team, period: goal.period, strength: goal.strength, onIce: goal.onIce };
+    const ev = goal.event
+      ? Core.updateEvent(state, goal.match, goal.event.id, fields)
+      : Core.addEvent(state, goal.match, Object.assign({ type: 'goal' }, fields));
     persist(); render();
     $('#dlgGoal').close();
     toast('Sparat: ' + eventLabel(goal.match, ev));

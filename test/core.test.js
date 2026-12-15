@@ -360,6 +360,42 @@ test('namnformat "7. Anna Svensson", smeknamn visas bara när inställningen är
   assert.equal(Core.playerLabel(s, a), '7. Anna Svensson');
 });
 
+test('rättning: mål byter lag, period och spelform, plus/minus räknas om', () => {
+  const { s, m, L1 } = setup();
+  const g = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.updateEvent(s, m, g.id, { team: 'against', period: 2 });
+  let sum = Core.matchSummary(s, m);
+  assert.equal(sum.goalsFor.total, 0);
+  assert.equal(sum.goalsAgainst.perPeriod[2], 1);
+  assert.equal(sum.plusMinus[L1[0]].net, -1);
+  Core.updateEvent(s, m, g.id, { strength: 'bp', onIce: L1 });
+  sum = Core.matchSummary(s, m);
+  assert.equal(sum.plusMinus[L1[0]].net, 0);
+  assert.throws(() => Core.updateEvent(s, m, g.id, { period: 5 }));
+  assert.throws(() => Core.updateEvent(s, m, g.id, { team: 'x' }));
+  assert.equal(g.period, 2);
+});
+
+test('rättning: ta bort skott rör bara rätt lag, sort och period, aldrig mål', () => {
+  const { s, m } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'for', onTarget: true, period: 1 });
+  Core.addEvent(s, m, { type: 'shot', team: 'for', onTarget: false, period: 1 });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp', period: 1 });
+  assert.equal(Core.removeShot(m, { team: 'for', onTarget: true, period: 2 }), null);
+  assert.equal(Core.removeShot(m, { team: 'against', onTarget: true, period: 1 }), null);
+  assert.ok(Core.removeShot(m, { team: 'for', onTarget: true, period: 1 }));
+  assert.equal(Core.removeShot(m, { team: 'for', onTarget: true, period: 1 }), null);
+  assert.deepEqual(m.events.map((e) => e.type), ['shot', 'goal']);
+});
+
+test('mållistan går i periodordning med löpande ställning', () => {
+  const { s, m } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp', period: 2 });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'bp', period: 1 });
+  assert.deepEqual(Core.goalList(m).map((g) => [g.event.period, g.goalsFor, g.goalsAgainst]), [[1, 0, 1], [2, 1, 1]]);
+  assert.equal(m.events[0].period, 2);
+});
+
 test('äldre sparad data utan inställningar får standardvärden', () => {
   const old = { getItem() { return JSON.stringify({ players: [], lines: [], matches: [] }); } };
   assert.deepEqual(Core.load(old).settings, { showNicknames: false });

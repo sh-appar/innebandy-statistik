@@ -314,11 +314,38 @@
     return match.events.splice(i, 1)[0];
   }
 
-  /* Rättning efter match: ändra spelform, vilka som var inne eller period. */
+  /* Rättning: tar bort det senaste skottet av en viss sort i en period.
+   * Mål räknas inte hit. Returnerar skottet, eller null om det inte fanns något. */
+  function removeShot(match, { team, onTarget, period }) {
+    for (let i = match.events.length - 1; i >= 0; i--) {
+      const e = match.events[i];
+      if (e.type === 'shot' && e.team === team && e.period === period && isOnTarget(e) === onTarget) {
+        return match.events.splice(i, 1)[0];
+      }
+    }
+    return null;
+  }
+
+  /* Alla mål i periodordning med ställningen efter varje mål.
+   * Ett mål som läggs till i efterhand hamnar sist i sin period. */
+  function goalList(match) {
+    let goalsFor = 0, goalsAgainst = 0;
+    return match.events.filter((e) => e.type === 'goal')
+      .sort((a, b) => a.period - b.period)
+      .map((event) => {
+        if (event.team === 'for') goalsFor++;
+        else goalsAgainst++;
+        return { event, goalsFor, goalsAgainst };
+      });
+  }
+
+  /* Rättning: ändra lag, period, spelform eller vilka som var inne. */
   function updateEvent(state, match, eventId, changes) {
     const ev = match.events.find((e) => e.id === eventId);
     if (!ev) throw new Error('Händelsen finns inte.');
     const next = Object.assign({}, ev, changes);
+    if (next.team !== 'for' && next.team !== 'against') throw new Error('Okänt lag.');
+    if (!PERIODS.includes(next.period)) throw new Error('Okänd period.');
     if (next.type === 'goal') {
       if (!STRENGTHS.includes(next.strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
       if (next.strength === 'lika') {
@@ -481,7 +508,7 @@
     defaultSettings, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
-    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, updateEvent, suggestOnIce,
+    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, matchSummary, seasonSummary,
     normalize, load, save,
   };
