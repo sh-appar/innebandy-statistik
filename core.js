@@ -431,14 +431,16 @@
   }
 
   /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
-   * "Matcher" räknar de matcher spelaren var med i truppen. */
-  function seasonSummary(state) {
+   * "Matcher" räknar de matcher spelaren var med i truppen.
+   * finishedOnly: hoppa över en pågående match, så att vinster och förluster blir rätt. */
+  function seasonSummary(state, { finishedOnly } = {}) {
     const players = {};
     const matches = [];
     let onTargetFor = 0, onTargetAgainst = 0;
     let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
+    let wins = 0, draws = 0, losses = 0;
 
-    const sorted = state.matches.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+    const sorted = state.matches.filter((m) => m.finished || !finishedOnly).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
     for (const m of sorted) {
       const s = matchSummary(state, m);
       shotsFor += s.shotsFor.total;
@@ -447,6 +449,9 @@
       onTargetAgainst += s.onTargetAgainst.total;
       goalsFor += s.goalsFor.total;
       goalsAgainst += s.goalsAgainst.total;
+      if (s.goalsFor.total > s.goalsAgainst.total) wins++;
+      else if (s.goalsFor.total < s.goalsAgainst.total) losses++;
+      else draws++;
       matches.push({
         id: m.id, date: m.date, opponent: m.opponent,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
@@ -467,7 +472,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+    return { players, matches, wins, draws, losses, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* ---------- Lagring ---------- */

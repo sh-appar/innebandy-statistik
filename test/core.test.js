@@ -416,6 +416,22 @@ test('trasig eller tom lagring ger ett tomt läge i stället för krasch', () =>
   assert.deepEqual(Core.load(empty), Core.emptyState());
 });
 
+test('säsong: vinster, oavgjorda och förluster, pågående match kan hoppas över', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  m.finished = true;
+  const play = (team, finished) => {
+    const x = Core.createMatch(s, { opponent: 'X', rosterIds: m.rosterIds });
+    if (team) Core.addEvent(s, x, { type: 'goal', team, strength: 'lika', onIce: L1 });
+    x.finished = finished;
+  };
+  play('against', true); play('against', true); play(null, true); play('for', false);
+  const r = Core.seasonSummary(s, { finishedOnly: true });
+  assert.deepEqual([r.wins, r.draws, r.losses, r.matches.length], [1, 1, 2, 4]);
+  assert.deepEqual(r.players[L1[0]], { games: 4, plus: 1, minus: 2, net: -1 });
+  assert.equal(Core.seasonSummary(s).matches.length, 5);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html hämtar core.js med rätt version', () => {
   const fs = require('fs'), path = require('path');

@@ -206,6 +206,14 @@
   .pm th:first-child{text-align:left;padding-left:14px;width:auto;overflow-wrap:anywhere}
   .pm tbody th{font-weight:400}
   .pm .net{font-weight:700;width:60px;padding-right:14px}
+  .pm.season th,.pm.season td{width:42px;padding-left:3px;padding-right:3px}
+  .pm.season th:first-child{width:auto;padding-left:14px}
+  .pm.season .net{width:52px;padding-right:12px}
+  .pm.totals th,.pm.totals td{width:32%} .pm.totals th:first-child{width:auto}
+  .pm.totals td{font-weight:700} .pm.totals .for{color:var(--accent)} .pm.totals .against{color:#b3261e}
+  .record{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;padding:12px 4px}
+  .record b{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
+  .record span{color:var(--muted);font-size:13px}
   .pos{color:var(--good)} .neg{color:var(--danger)}
   .goal-score{flex:none;min-width:44px;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
   .goal-score.for{color:var(--accent)} .goal-score.against{color:#b3261e}
@@ -252,9 +260,6 @@
   }
   .switch:checked{background:var(--accent)}
   .switch:checked::after{transform:translateX(20px)}
-
-  .placeholder{text-align:center;color:var(--muted);padding:48px 16px}
-  .placeholder .big{font-size:44px}
 </style>
 </head>
 <body>
@@ -384,7 +389,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=c425b8ad"></script>
+<script src="core.js?v=e4dfe152"></script>
 <script>
 'use strict';
 
@@ -457,12 +462,8 @@ function render() {
   const v = $('#view');
   if (tab === 'trupp') v.innerHTML = renderTrupp();
   else if (tab === 'match') v.innerHTML = renderMatch();
-  else v.innerHTML = placeholder('📊', 'Säsongsvyn byggs i steg 5.');
+  else v.innerHTML = renderSeason();
   updateWakeLock();
-}
-
-function placeholder(icon, text) {
-  return '<div class="placeholder"><div class="big">' + icon + '</div><p>' + esc(text) + '</p></div>';
 }
 
 /* ================= Trupp ================= */
@@ -746,7 +747,7 @@ window.addEventListener('popstate', () => {
 
 function renderReport(m) {
   const s = Core.matchSummary(state, m);
-  return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
+  return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (tab === 'sasong' ? 'Säsong' : m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
     (m.finished ? '<button class="btn link" data-match="edit">Ändra match</button>' : '') + '</div>' +
     '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
@@ -757,8 +758,8 @@ function renderReport(m) {
     '<div class="card">' + goalRows(m) + '</div>' +
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
-    '<div class="card">' + plusMinusTable(s) + '</div></section>' +
-    (m.finished ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
+    '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' +
+    (m.finished && !Core.activeMatch(state) ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
 }
 
 /* En rad per period plus hela matchen. Varje ruta visar "vi–motståndaren", som i ställningen.
@@ -793,13 +794,14 @@ function goalRows(m) {
   }).join('');
 }
 
-function plusMinusTable(s) {
-  const rows = Core.sortedPlayers(state, { includeArchived: true }).filter((p) => s.plusMinus[p.id])
-    .sort((a, b) => s.plusMinus[b.id].net - s.plusMinus[a.id].net);
-  return '<table class="pm"><thead><tr><th scope="col">Spelare</th><th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
+/* plusMinus: { spelarId: { plus, minus, net, games? } }. Med season visas även antal matcher. */
+function plusMinusTable(plusMinus, season) {
+  const rows = Core.sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id])
+    .sort((a, b) => plusMinus[b.id].net - plusMinus[a.id].net);
+  return '<table class="pm' + (season ? ' season' : '') + '"><thead><tr><th scope="col">Spelare</th>' + (season ? '<th scope="col">Match</th>' : '') + '<th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
     rows.map((p) => {
-      const x = s.plusMinus[p.id];
-      return '<tr><th scope="row">' + esc(playerLabel(p)) + '</th><td>' + x.plus + '</td><td>' + x.minus + '</td><td class="net ' +
+      const x = plusMinus[p.id];
+      return '<tr><th scope="row">' + esc(playerLabel(p)) + '</th>' + (season ? '<td>' + x.games + '</td>' : '') + '<td>' + x.plus + '</td><td>' + x.minus + '</td><td class="net ' +
         (x.net > 0 ? 'pos">+' + x.net : x.net < 0 ? 'neg">−' + -x.net : '">0') + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
@@ -917,7 +919,7 @@ function matchAction(act, value) {
     if (!confirm('Fortsätta matchen mot ' + m.opponent + '? Den öppnas i matchvyn igen.')) return;
     m.finished = false;
     persist();
-    return closeReport();
+    return setTab('match');
   } else if (act === 'edit') return openMatch(m);
   else if (act === 'goal') return openGoal(m, value);
   else if (act === 'on' || act === 'off') {
@@ -1094,6 +1096,44 @@ $('#formGoal').addEventListener('submit', (e) => {
     $('#gError').textContent = err.message;
   }
 });
+
+/* ================= Säsong ================= */
+/* Samma mått som i matchtabellen, men ett per rad: säsongens summor är för breda för fem kolumner. */
+function seasonTotals(s) {
+  const row = (label, a, b) => '<tr><th scope="row">' + label + '</th><td class="for">' + a + '</td><td class="against">' + b + '</td></tr>';
+  const pct = (on, all) => { const x = Core.onTargetPercent(on, all); return x === null ? '–' : x + ' %'; };
+  return '<table class="pm totals"><thead><tr><th></th><th scope="col" class="for">Vi</th><th scope="col" class="against">Motståndarna</th></tr></thead><tbody>' +
+    row('Mål', s.goalsFor, s.goalsAgainst) + row('Skott på mål', s.onTargetFor, s.onTargetAgainst) +
+    row('Miss', s.shotsFor - s.onTargetFor, s.shotsAgainst - s.onTargetAgainst) + row('Alla skott', s.shotsFor, s.shotsAgainst) +
+    row('Andel på mål', pct(s.onTargetFor, s.shotsFor), pct(s.onTargetAgainst, s.shotsAgainst)) + '</tbody></table>';
+}
+
+/* Alla avslutade matcher räknas som en säsong. */
+function renderSeason() {
+  const r = reportMatch();
+  if (r) return renderReport(r);
+  const s = Core.seasonSummary(state, { finishedOnly: true });
+  const note = Core.activeMatch(state) ? '<p class="hint">Den pågående matchen räknas med när den är avslutad.</p>' : '';
+  if (!s.matches.length) {
+    return '<section><div class="card"><div class="empty-msg">Här visas säsongens statistik när första matchen är avslutad.</div></div>' + note + '</section>';
+  }
+  const box = (n, label) => '<div><b>' + n + '</b><span>' + label + '</span></div>';
+  return '<section><div class="sec-head"><h2>Laget</h2></div><div class="card"><div class="record">' +
+      box(s.matches.length, s.matches.length === 1 ? 'Match' : 'Matcher') + box(s.wins, s.wins === 1 ? 'Vinst' : 'Vinster') +
+      box(s.draws, s.draws === 1 ? 'Oavgjord' : 'Oavgjorda') + box(s.losses, s.losses === 1 ? 'Förlust' : 'Förluster') + '</div></div>' + note + '</section>' +
+    '<section><div class="sec-head"><h2>Mål och skott</h2></div><div class="card">' + seasonTotals(s) + '</div></section>' +
+    '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
+    '<div class="card">' + plusMinusTable(s.players, true) + '</div></section>' +
+    '<section><div class="sec-head"><h2>Matcher</h2><span class="count">Senaste först</span></div><div class="card">' +
+    s.matches.reverse().map((x) => {
+      const diff = x.goalsFor - x.goalsAgainst;
+      return '<button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+        '</span><div class="sub">' + esc(x.date) + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+        ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst +
+        '</div></span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
+        '</span><span class="chev">›</span></button>';
+    }).join('') + '</div></section>';
+}
 
 /* ---------- Håll skärmen tänd under match ---------- */
 let wakeLock = null;
