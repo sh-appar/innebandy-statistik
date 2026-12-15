@@ -188,13 +188,18 @@
   /* ---------- Matchrapport (paus och efter match) ---------- */
   .btn-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .report-date{text-align:center;color:var(--muted);font-size:14px;margin-bottom:12px}
+  .stats-teams{display:flex;justify-content:center;gap:6px;padding:10px 14px 4px;font-weight:700}
+  .stats-teams span{min-width:0;overflow-wrap:anywhere}
   .stats{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
-  .stats th,.stats td{padding:6px 2px;text-align:center;font-size:15px}
-  .stats th:first-child{width:30%;text-align:left;padding-left:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .stats thead th{color:var(--muted);font-size:13px}
-  .stats .metric th{border-top:1px solid var(--line);padding-top:10px;font-size:14px}
-  .stats .for th{color:var(--accent)} .stats .against th{color:#b3261e}
-  .stats td:last-child{font-weight:700}
+  .stats th,.stats td{padding:10px 0;text-align:center;font-size:15px;white-space:nowrap}
+  .stats th:first-child{width:17%;text-align:left;padding-left:12px}
+  .stats thead th{color:var(--muted);font-size:12px;padding:6px 0}
+  .stats th:last-child{width:21%}
+  @media (max-width:350px){.stats th,.stats td{font-size:13px} .stats th:first-child{padding-left:8px;width:18%}}
+  .stats tbody tr{border-top:1px solid var(--line)}
+  .stats tbody tr:last-child{font-weight:700;background:#f5f7fa}
+  .stats i{font-style:normal;color:var(--muted)}
+  .stats .for,.stats-teams .for{color:var(--accent)} .stats .against,.stats-teams .against{color:#b3261e}
   .pm{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
   .pm th,.pm td{padding:9px 6px;border-top:1px solid var(--line);text-align:center;width:48px}
   .pm thead th{border-top:0;color:var(--muted);font-size:13px}
@@ -756,25 +761,24 @@ function renderReport(m) {
     (m.finished ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
 }
 
-/* En kolumn per period plus hela matchen. Perioder som inte har börjat visas med streck. */
+/* En rad per period plus hela matchen. Varje ruta visar "vi–motståndaren", som i ställningen.
+ * Perioder som inte har börjat visas med streck. */
 function statsTable(m, s) {
   const started = (p) => m.finished || p <= m.period || m.events.some((e) => e.period === p);
-  const metric = (title, value) => '<tr class="metric"><th colspan="' + (s.periods.length + 2) + '" scope="rowgroup">' + title + '</th></tr>' +
-    ['for', 'against'].map((team) => '<tr class="' + team + '"><th scope="row">' + esc(teamName(m, team)) + '</th>' +
-      s.periods.map((p) => '<td>' + (started(p) ? value(team, (c) => c.perPeriod[p]) : '–') + '</td>').join('') +
-      '<td>' + value(team, (c) => c.total) + '</td></tr>').join('');
-  const goals = { for: s.goalsFor, against: s.goalsAgainst };
-  const on = { for: s.onTargetFor, against: s.onTargetAgainst };
-  const all = { for: s.shotsFor, against: s.shotsAgainst };
-  return '<table class="stats"><thead><tr><th></th>' + s.periods.map((p) => '<th scope="col">' + Core.PERIOD_SHORT[p] + '</th>').join('') +
-    '<th scope="col">Totalt</th></tr></thead><tbody>' +
-    metric('Mål', (t, get) => get(goals[t])) +
-    metric('Skott på mål', (t, get) => get(on[t])) +
-    metric('Alla skott', (t, get) => get(all[t])) +
-    metric('Andel på mål', (t, get) => {
-      const pct = Core.onTargetPercent(get(on[t]), get(all[t]));
-      return pct === null ? '–' : pct + ' %';
-    }) + '</tbody></table>';
+  const pair = (a, b) => '<td><span class="for">' + a + '</span><i>–</i><span class="against">' + b + '</span></td>';
+  const pct = (on, all) => { const x = Core.onTargetPercent(on, all); return x === null ? '·' : x; };
+  const row = (label, get) => {
+    const onF = get(s.onTargetFor), onA = get(s.onTargetAgainst), allF = get(s.shotsFor), allA = get(s.shotsAgainst);
+    return '<tr><th scope="row">' + label + '</th>' + pair(get(s.goalsFor), get(s.goalsAgainst)) + pair(onF, onA) +
+      pair(allF - onF, allA - onA) + pair(allF, allA) +
+      (allF || allA ? pair(pct(onF, allF), pct(onA, allA)) : '<td><i>–</i></td>') + '</tr>';
+  };
+  return '<div class="stats-teams"><span class="for">Vi</span>–<span class="against">' + esc(m.opponent) + '</span></div>' +
+    '<table class="stats"><thead><tr><th></th>' + ['Mål', 'På mål', 'Miss', 'Alla', '% på mål'].map((t) => '<th scope="col">' + t + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    s.periods.map((p) => started(p) ? row(Core.PERIOD_SHORT[p], (c) => c.perPeriod[p])
+      : '<tr><th scope="row">' + Core.PERIOD_SHORT[p] + '</th>' + '<td><i>–</i></td>'.repeat(5) + '</tr>').join('') +
+    row('Totalt', (c) => c.total) + '</tbody></table>';
 }
 
 function goalRows(m) {
