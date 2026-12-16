@@ -38,6 +38,12 @@
   .icon-btn:active{background:#f0f2f5}
   .head-btns{display:flex;align-items:center;gap:12px}
   .update{border:0;border-radius:16px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;padding:0 14px;height:32px;margin:-4px 0}
+  .q{
+    display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:auto;border-radius:50%;
+    border:2px solid var(--accent);color:var(--accent);font-size:15px;font-weight:700;line-height:1;
+  }
+  /* På smala skärmar kortas titeln medan "Uppdatera" visas, så att allt får plats på en rad. */
+  @media (max-width:420px){.head-in:has(.update:not([hidden])) h1 span{display:none}}
   header h1{font-size:18px;margin:0}
   header h1 span{color:var(--accent)}
   main{max-width:640px;margin:0 auto;padding:14px 12px 24px}
@@ -294,6 +300,7 @@
 
 <header><div class="head-in"><h1>Innebandy<span>statistik</span></h1>
   <div class="head-btns"><button class="update" id="btnUpdate" hidden>Uppdatera</button>
+  <button class="icon-btn" id="btnHelp" aria-label="Hjälp"><span class="q">?</span></button>
   <button class="icon-btn" id="btnSettings" aria-label="Inställningar">⚙️</button></div></div></header>
 <main id="view"></main>
 
@@ -330,7 +337,7 @@
 <!-- Inställningar -->
 <dialog id="dlgSettings">
   <div class="sheet">
-    <div class="sheet-head"><h3>Inställningar</h3><button type="button" class="btn link" id="btnHelp">❓ Hjälp</button></div>
+    <div class="sheet-head"><h3>Inställningar</h3></div>
     <div class="sheet-body">
       <label class="field"><span>Lagets namn (valfritt)</span>
         <input type="text" id="setTeam" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
@@ -595,7 +602,6 @@ $('#setNick').addEventListener('change', (e) => {
   persist(); render();
 });
 $('#btnHelp').addEventListener('click', () => {
-  $('#dlgSettings').close();
   document.querySelectorAll('#dlgHelp details').forEach((d) => { d.open = false; });
   $('#dlgHelp').showModal();
 });
