@@ -19,3 +19,5 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 
 - Skott per spelare, målskyttar och assist.
 - Statistik per femma.
+- **Mer ur datan som redan finns** *(tillagd 2026-12-16)*: snitt per match, skottandel (hur stor del av alla skott som var våra), första målet (hur ofta vi gör 1–0 och hur det går då) och spelarpar (vilka som ofta är inne tillsammans vid mål).
+- **Kräver ny registrering** *(tillagd 2026-12-16)*: PP och BP i procent (utvisningar) och räddningsprocent per målvakt (vem som står).

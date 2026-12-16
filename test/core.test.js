@@ -432,6 +432,28 @@ test('säsong: vinster, oavgjorda och förluster, pågående match kan hoppas ö
   assert.equal(Core.seasonSummary(s).matches.length, 5);
 });
 
+test('räddningsprocent och effektivitet: täckta skott och missar ingår inte', () => {
+  assert.equal(Core.savePercent(2, 20), 90);
+  assert.equal(Core.scoringPercent(2, 20), 10);
+  assert.equal(Core.savePercent(0, 0), null);
+  assert.equal(Core.scoringPercent(0, 0), null);
+  assert.equal(Core.savePercent(1, 8) + Core.scoringPercent(1, 8), 100);
+});
+
+test('mål per spelform och säsong per period', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp', period: 1 });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'bp', period: 3 });
+  const m2 = Core.createMatch(s, { opponent: 'X', rosterIds: m.rosterIds });
+  Core.addEvent(s, m2, { type: 'goal', team: 'for', strength: 'lika', onIce: L1, period: 3 });
+  Core.addEvent(s, m2, { type: 'shot', team: 'against', onTarget: false, period: 3 });
+  assert.deepEqual(Core.matchSummary(s, m).strengthGoals, { lika: { for: 0, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
+  const r = Core.seasonSummary(s);
+  assert.deepEqual(r.strengthGoals, { lika: { for: 1, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
+  assert.deepEqual(r.perPeriod[3], { goalsFor: 1, goalsAgainst: 1, onTargetFor: 1, onTargetAgainst: 1, shotsFor: 1, shotsAgainst: 2 });
+  assert.equal(r.perPeriod[4].shotsFor, 0);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html hämtar core.js med rätt version', () => {
   const fs = require('fs'), path = require('path');

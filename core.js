@@ -396,11 +396,30 @@
     return total ? Math.round((100 * onTarget) / total) : null;
   }
 
+  /* Andel av skotten på mål som blev mål, i hela procent, eller null utan skott. */
+  function scoringPercent(goals, onTarget) {
+    return onTarget ? Math.round((100 * goals) / onTarget) : null;
+  }
+
+  /* Andel av skotten på mål som räddades. Täckta skott räknas som ej på mål och ingår inte.
+   * Gäller laget: vilken målvakt som stod registreras inte. */
+  function savePercent(goals, onTarget) {
+    return onTarget ? 100 - scoringPercent(goals, onTarget) : null;
+  }
+
+  /* Mål per spelform, alltid sett från vårt lag: bp.against = insläppta när vi var färre. */
+  function emptyStrengthGoals() {
+    const r = {};
+    for (const k of STRENGTHS) r[k] = { for: 0, against: 0 };
+    return r;
+  }
+
   /* Sammanställning av en match. shotsFor/shotsAgainst är alla skott, onTarget* är de på mål. */
   function matchSummary(state, match) {
     const goalsFor = emptyCounts(), goalsAgainst = emptyCounts();
     const shotsFor = emptyCounts(), shotsAgainst = emptyCounts();
     const onTargetFor = emptyCounts(), onTargetAgainst = emptyCounts();
+    const strengthGoals = emptyStrengthGoals();
     const plusMinus = {};
     for (const id of match.rosterIds) {
       const p = getPlayer(state, id);
@@ -413,6 +432,7 @@
       if (isOnTarget(e)) bump(isFor ? onTargetFor : onTargetAgainst, e.period);
       if (e.type !== 'goal') continue;
       bump(isFor ? goalsFor : goalsAgainst, e.period);
+      strengthGoals[e.strength][e.team]++;
       if (e.strength !== 'lika' || !e.onIce) continue;
       for (const id of e.onIce) {
         const p = getPlayer(state, id);
@@ -427,7 +447,7 @@
     const usedPeriods = PERIODS.filter(
       (p) => p <= 3 || match.period >= p || match.events.some((e) => e.period === p)
     );
-    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, plusMinus, periods: usedPeriods };
+    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, strengthGoals, plusMinus, periods: usedPeriods };
   }
 
   /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
@@ -439,6 +459,13 @@
     let onTargetFor = 0, onTargetAgainst = 0;
     let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
     let wins = 0, draws = 0, losses = 0;
+    const strengthGoals = emptyStrengthGoals();
+    const perPeriod = {};
+    const measures = ['goalsFor', 'goalsAgainst', 'onTargetFor', 'onTargetAgainst', 'shotsFor', 'shotsAgainst'];
+    for (const p of PERIODS) {
+      perPeriod[p] = {};
+      for (const k of measures) perPeriod[p][k] = 0;
+    }
 
     const sorted = state.matches.filter((m) => m.finished || !finishedOnly).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
     for (const m of sorted) {
@@ -449,6 +476,11 @@
       onTargetAgainst += s.onTargetAgainst.total;
       goalsFor += s.goalsFor.total;
       goalsAgainst += s.goalsAgainst.total;
+      for (const p of PERIODS) for (const k of measures) perPeriod[p][k] += s[k].perPeriod[p];
+      for (const k of STRENGTHS) {
+        strengthGoals[k].for += s.strengthGoals[k].for;
+        strengthGoals[k].against += s.strengthGoals[k].against;
+      }
       if (s.goalsFor.total > s.goalsAgainst.total) wins++;
       else if (s.goalsFor.total < s.goalsAgainst.total) losses++;
       else draws++;
@@ -472,7 +504,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, wins, draws, losses, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+    return { players, matches, wins, draws, losses, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* ---------- Lagring ---------- */
@@ -514,7 +546,7 @@
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, updateEvent, suggestOnIce,
-    isOnTarget, onTargetPercent, matchSummary, seasonSummary,
+    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary,
     normalize, load, save,
   };
 });
