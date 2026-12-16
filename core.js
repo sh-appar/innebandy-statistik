@@ -507,6 +507,135 @@
     return { players, matches, wins, draws, losses, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
+  /* ---------- Dela ---------- */
+
+  function percentText(x) { return x === null ? '–' : x + ' %'; }
+
+  function netText(n) { return n > 0 ? '+' + n : n < 0 ? '−' + -n : '0'; }
+
+  /* Spelare med plus/minus, högst först, sedan på nummer. */
+  function plusMinusOrder(state, plusMinus) {
+    return sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id])
+      .sort((a, b) => plusMinus[b.id].net - plusMinus[a.id].net);
+  }
+
+  /* Matchen som text för sms, WhatsApp och liknande. */
+  function matchText(state, match) {
+    const s = matchSummary(state, match);
+    const all = sortedPlayers(state, { includeArchived: true });
+    const shots = (get) => 'på mål ' + get(s.onTargetFor) + '–' + get(s.onTargetAgainst) + ', alla skott ' + get(s.shotsFor) + '–' + get(s.shotsAgainst);
+    const out = [
+      'Vi – ' + match.opponent + ' ' + s.goalsFor.total + '–' + s.goalsAgainst.total,
+      match.date + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
+      '', 'Skott (vi–' + match.opponent + ')',
+    ];
+    for (const p of s.periods) {
+      if (!match.finished && p > match.period && !match.events.some((e) => e.period === p)) continue;
+      out.push(PERIOD_SHORT[p] + ': ' + shots((c) => c.perPeriod[p]));
+    }
+    out.push('Totalt: ' + shots((c) => c.total), '',
+      'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst.total, s.onTargetAgainst.total)),
+      'Vår effektivitet: ' + percentText(scoringPercent(s.goalsFor.total, s.onTargetFor.total)));
+    const goals = goalList(match);
+    if (goals.length) out.push('', 'Mål');
+    for (const g of goals) {
+      const names = all.filter((p) => (g.event.onIce || []).includes(p.id)).map((p) => playerLabel(state, p));
+      out.push(g.goalsFor + '–' + g.goalsAgainst + ' ' + (g.event.team === 'for' ? 'Vi' : match.opponent) + ' (' + PERIOD_SHORT[g.event.period] + ', ' +
+        STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : ''));
+    }
+    out.push('', 'Plus/minus');
+    for (const p of plusMinusOrder(state, s.plusMinus)) {
+      const x = s.plusMinus[p.id];
+      out.push(playerLabel(state, p) + ': ' + netText(x.net) + ' (' + x.plus + ' plus, ' + x.minus + ' minus)');
+    }
+    return out.join('\n');
+  }
+
+  /* Säsongen som text. Bara avslutade matcher. */
+  function seasonText(state) {
+    const s = seasonSummary(state, { finishedOnly: true });
+    const out = [
+      'Säsongen, ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher'),
+      'Vinster ' + s.wins + ', oavgjorda ' + s.draws + ', förluster ' + s.losses,
+      'Mål ' + s.goalsFor + '–' + s.goalsAgainst + ', på mål ' + s.onTargetFor + '–' + s.onTargetAgainst + ', alla skott ' + s.shotsFor + '–' + s.shotsAgainst,
+      'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst, s.onTargetAgainst)),
+      'Vår effektivitet: ' + percentText(scoringPercent(s.goalsFor, s.onTargetFor)),
+      '', 'Plus/minus',
+    ];
+    for (const p of plusMinusOrder(state, s.players)) {
+      const x = s.players[p.id];
+      out.push(playerLabel(state, p) + ': ' + netText(x.net) + ' (' + x.plus + ' plus, ' + x.minus + ' minus, ' + x.games + (x.games === 1 ? ' match)' : ' matcher)'));
+    }
+    out.push('', 'Matcher');
+    for (const m of s.matches) out.push(m.date + ' ' + m.opponent + ' ' + m.goalsFor + '–' + m.goalsAgainst);
+    return out.join('\n');
+  }
+
+  /* Säsongen för Excel: semikolon och BOM gör att svensk Excel öppnar filen rätt. */
+  function seasonCsv(state) {
+    const s = seasonSummary(state, { finishedOnly: true });
+    const cell = (v) => {
+      if (typeof v === 'number') return String(v);
+      let t = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(t)) t = "'" + t;   /* ska inte tolkas som en formel */
+      return /[";\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const rows = [['Nummer', 'Spelare', 'Matcher', 'Plus', 'Minus', 'Netto']];
+    for (const p of plusMinusOrder(state, s.players)) {
+      const x = s.players[p.id];
+      rows.push([p.number, displayName(state, p), x.games, x.plus, x.minus, x.net]);
+    }
+    rows.push([], ['Datum', 'Motståndare', 'Mål vi', 'Mål de', 'På mål vi', 'På mål de', 'Miss vi', 'Miss de', 'Alla skott vi', 'Alla skott de']);
+    for (const m of s.matches) {
+      rows.push([m.date, m.opponent, m.goalsFor, m.goalsAgainst, m.onTargetFor, m.onTargetAgainst,
+        m.shotsFor - m.onTargetFor, m.shotsAgainst - m.onTargetAgainst, m.shotsFor, m.shotsAgainst]);
+    }
+    return '\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+  }
+
+  /* ---------- Säkerhetskopia ---------- */
+
+  const BACKUP_APP = 'innebandystatistik';
+
+  function createBackup(state) {
+    return JSON.stringify({ app: BACKUP_APP, savedAt: todayISO(), data: state });
+  }
+
+  /* Läser en säkerhetskopia och returnerar ett komplett läge. Allt kontrolleras innan något
+   * används, så att en trasig eller främmande fil aldrig kan ersätta datan i telefonen. */
+  function readBackup(text) {
+    let raw;
+    try { raw = JSON.parse(String(text).replace(/^\ufeff/, '')); } catch (e) { raw = null; }
+    if (!raw || raw.app !== BACKUP_APP || !raw.data) throw new Error('Filen är inte en säkerhetskopia från Innebandystatistik.');
+    if (raw.data.schema > SCHEMA_VERSION) throw new Error('Kopian kommer från en nyare version av appen. Ladda om sidan och försök igen.');
+    const ok = (cond) => { if (!cond) throw new Error('Säkerhetskopian är skadad och kan inte läsas in.'); };
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+    const isId = (x) => typeof x === 'string' && /^[a-z0-9]+$/i.test(x);
+    const isText = (x) => typeof x === 'string';
+    const unique = (list) => new Set(list.map((x) => x.id)).size === list.length;
+    const d = raw.data;
+    ok(isObj(d) && Array.isArray(d.players) && Array.isArray(d.lines) && Array.isArray(d.matches));
+    for (const p of d.players) {
+      ok(isObj(p) && isId(p.id) && isText(p.name) && (p.nickname == null || isText(p.nickname)) && ['ute', 'mv'].includes(p.role));
+      ok(p.number == null || (Number.isInteger(p.number) && p.number >= 0 && p.number <= 99));
+    }
+    const known = new Set(d.players.map((p) => p.id));
+    const areKnown = (ids) => Array.isArray(ids) && ids.every((id) => known.has(id));
+    for (const l of d.lines) ok(isObj(l) && isId(l.id) && isText(l.name) && areKnown(l.playerIds));
+    for (const m of d.matches) {
+      ok(isObj(m) && isId(m.id) && isText(m.opponent) && /^\d{4}-\d\d-\d\d$/.test(m.date) && areKnown(m.rosterIds));
+      ok(PERIODS.includes(m.period) && Array.isArray(m.events));
+      for (const e of m.events) {
+        ok(isObj(e) && isId(e.id) && ['goal', 'shot'].includes(e.type) && ['for', 'against'].includes(e.team) && PERIODS.includes(e.period));
+        ok(e.type !== 'goal' || STRENGTHS.includes(e.strength));
+        ok(e.onIce === undefined || areKnown(e.onIce));
+      }
+      ok(unique(m.events));
+    }
+    ok(unique(d.players) && unique(d.lines) && unique(d.matches));
+    return { state: normalize(d), savedAt: /^\d{4}-\d\d-\d\d$/.test(raw.savedAt) ? raw.savedAt : null };
+  }
+
   /* ---------- Lagring ---------- */
 
   /* Gör om sparad data till aktuellt format och fyller i det som saknas. */
@@ -546,7 +675,8 @@
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, updateEvent, suggestOnIce,
-    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary,
+    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, plusMinusOrder,
+    matchText, seasonText, seasonCsv, createBackup, readBackup,
     normalize, load, save,
   };
 });

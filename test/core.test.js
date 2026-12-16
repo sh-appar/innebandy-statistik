@@ -454,6 +454,53 @@ test('mål per spelform och säsong per period', () => {
   assert.equal(r.perPeriod[4].shotsFor, 0);
 });
 
+test('säkerhetskopia: ut och in ger samma data', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'shot', team: 'against', onTarget: false });
+  Core.addLine(s, { name: 'Ettan', playerIds: [] });
+  s.settings.showNicknames = true;
+  const r = Core.readBackup('\ufeff' + Core.createBackup(s));
+  assert.deepEqual(r.state, s);
+  assert.equal(r.savedAt, Core.todayISO());
+});
+
+test('säkerhetskopia: främmande, skadade och nyare filer nekas', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  assert.throws(() => Core.readBackup('hej'), /inte en säkerhetskopia/);
+  assert.throws(() => Core.readBackup('{"players":[]}'), /inte en säkerhetskopia/);
+  assert.throws(() => Core.readBackup(Core.createBackup(s).slice(0, -20)), /inte en säkerhetskopia/);
+  const broken = (change) => {
+    const b = JSON.parse(Core.createBackup(s));
+    change(b.data);
+    return () => Core.readBackup(JSON.stringify(b));
+  };
+  assert.throws(broken((d) => { d.schema = 99; }), /nyare version/);
+  assert.throws(broken((d) => { d.players[0].id = '"><img>'; }), /skadad/);
+  assert.throws(broken((d) => { d.players.shift(); }), /skadad/);
+  assert.throws(broken((d) => { d.players[0].number = '<b>'; }), /skadad/);
+  assert.throws(broken((d) => { d.matches[0].events[0].period = 9; }), /skadad/);
+  assert.throws(broken((d) => { delete d.matches; }), /skadad/);
+});
+
+test('dela: text för match och säsong, Excel-fil med semikolon', () => {
+  const { s, m, L1 } = setup();
+  m.opponent = 'A; "B"';
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'bp', period: 2 });
+  m.period = 2;
+  const live = Core.matchText(s, m);
+  assert.ok(live.startsWith('Vi – A; "B" 1–1\n') && live.includes('pågår, period 2') && !live.includes('P3:'));
+  m.finished = true;
+  const t = Core.matchText(s, m);
+  assert.ok(t.includes('P3: på mål 0–0') && t.includes('1–1 A; "B" (P2, BP)') && t.includes('+1 (1 plus, 0 minus)'));
+  assert.ok(Core.seasonText(s).includes('Vinster 0, oavgjorda 1, förluster 0'));
+  const csv = Core.seasonCsv(s);
+  assert.ok(csv.startsWith('\ufeffNummer;Spelare;'));
+  assert.ok(csv.includes(m.date + ';"A; ""B""";1;1;1;1;0;0;1;1\r\n'));
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html hämtar core.js med rätt version', () => {
   const fs = require('fs'), path = require('path');

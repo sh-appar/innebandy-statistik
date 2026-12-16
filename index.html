@@ -248,6 +248,10 @@
     nav.tabs button{flex:0 1 213px}
   }
 
+  .backup{border-top:1px solid var(--line);margin-top:8px;padding-top:14px}
+  .backup .title{font-weight:600}
+  .backup .btn{padding:12px 8px}
+
   /* Av/på-reglage */
   .switch-row{display:flex;align-items:center;gap:14px;padding:10px 0;cursor:pointer}
   .switch-row .main{flex:1}
@@ -311,6 +315,18 @@
           <span class="sub">Smeknamnet visas i stället för namnet överallt där det finns, även i statistik och delade filer.</span></span>
         <input type="checkbox" id="setNick" class="switch">
       </label>
+      <div class="backup">
+        <div class="title">Säkerhetskopia</div>
+        <p class="hint">Trupp, femmor och matcher finns bara i den här telefonen. Spara en kopia någon annanstans, t.ex. i Google Drive eller i ett mejl till dig själv. Kopian innehåller spelarnas namn.</p>
+        <p class="hint" id="backupLast"></p>
+        <div class="btn-pair">
+          <button type="button" class="btn" id="btnBackupShare">Skicka kopia</button>
+          <button type="button" class="btn" id="btnBackupSave">Spara som fil</button>
+        </div>
+        <button type="button" class="btn block" id="btnRestore">Återställ från kopia</button>
+        <input type="file" id="restoreFile" hidden>
+        <p class="error" id="backupMsg" role="status"></p>
+      </div>
     </div>
     <div class="sheet-foot"><button type="button" class="btn primary" id="btnSettingsClose">Klar</button></div>
   </div>
@@ -392,7 +408,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=b231e8f2"></script>
+<script src="core.js?v=7e67877c"></script>
 <script>
 'use strict';
 
@@ -440,6 +456,8 @@ function otherName(p) {
 /* ================= Inställningar ================= */
 $('#btnSettings').addEventListener('click', () => {
   $('#setNick').checked = !!state.settings.showNicknames;
+  $('#backupMsg').textContent = '';
+  showLastBackup();
   $('#dlgSettings').showModal();
 });
 $('#setNick').addEventListener('change', (e) => {
@@ -447,6 +465,84 @@ $('#setNick').addEventListener('change', (e) => {
   persist(); render();
 });
 $('#btnSettingsClose').addEventListener('click', () => $('#dlgSettings').close());
+
+/* ================= Dela och säkerhetskopiera ================= */
+/* Delar text via telefonens delningsmeny, eller kopierar den om menyn saknas. */
+async function shareText(text) {
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('Texten är kopierad. Klistra in den där du vill dela.'); }
+  catch (e) { toast('Det gick inte att dela från den här webbläsaren.'); }
+}
+
+function downloadFile(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/* Returnerar 'shared', 'saved' (menyn saknas, filen laddades ner) eller 'cancelled'. */
+async function shareFile(file) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return 'shared'; }
+    catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
+  }
+  downloadFile(file);
+  return 'saved';
+}
+
+/* .txt i stället för .json, eftersom Android inte tillåter att json-filer delas. */
+function backupFile() {
+  return new File([Core.createBackup(state)], 'innebandystatistik-kopia-' + Core.todayISO() + '.txt', { type: 'text/plain' });
+}
+
+const BACKUP_KEY = 'innebandy-senaste-kopia';
+function showLastBackup() {
+  const last = localStorage.getItem(BACKUP_KEY);
+  $('#backupLast').textContent = last ? 'Senaste kopian: ' + last : 'Du har inte gjort någon kopia än.';
+}
+function backupDone(how) {
+  if (how === 'cancelled') return;
+  try { localStorage.setItem(BACKUP_KEY, Core.todayISO()); } catch (e) { /* bara en påminnelse */ }
+  showLastBackup();
+  $('#backupMsg').style.color = 'var(--good)';
+  $('#backupMsg').textContent = how === 'shared' ? 'Kopian är skickad.' : 'Kopian sparas bland dina nedladdade filer.';
+}
+
+$('#btnBackupShare').addEventListener('click', async () => backupDone(await shareFile(backupFile())));
+$('#btnBackupSave').addEventListener('click', () => { downloadFile(backupFile()); backupDone('saved'); });
+$('#btnRestore').addEventListener('click', () => $('#restoreFile').click());
+$('#restoreFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const backup = Core.readBackup(text);
+    const count = (s) => s.players.length + ' spelare och ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher');
+    if (!confirm('Kopian' + (backup.savedAt ? ' från ' + backup.savedAt : '') + ' har ' + count(backup.state) + '.\n\nDen ersätter allt i telefonen (' +
+      count(state) + '). Det går inte att ångra. Fortsätta?')) return;
+    /* Spara först: går det inte får skärmen inte visa data som inte finns kvar efter omladdning. */
+    Core.save(localStorage, backup.state);
+    Object.assign(state, backup.state);
+    $('#dlgSettings').close();
+    setTab(Core.activeMatch(state) ? 'match' : 'trupp');
+    toast('Kopian är återställd.');
+  } catch (err) {
+    $('#backupMsg').style.color = '';
+    $('#backupMsg').textContent = err.message;
+  } finally {
+    e.target.value = '';   /* samma fil ska gå att välja igen */
+  }
+});
+
+async function shareSeasonCsv() {
+  const how = await shareFile(new File([Core.seasonCsv(state)], 'innebandy-sasong-' + Core.todayISO() + '.csv', { type: 'text/csv' }));
+  if (how === 'saved') toast('Filen sparas bland dina nedladdade filer.');
+}
 
 /* ================= Navigering ================= */
 function setTab(t) {
@@ -784,6 +880,7 @@ function renderReport(m) {
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
     '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' +
+    '<button class="btn primary block" data-match="share">Dela ' + (m.finished ? 'matchen' : 'ställningen hittills') + '</button>' +
     (m.finished && !Core.activeMatch(state) ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
 }
 
@@ -821,8 +918,7 @@ function goalRows(m) {
 
 /* plusMinus: { spelarId: { plus, minus, net, games? } }. Med season visas även antal matcher. */
 function plusMinusTable(plusMinus, season) {
-  const rows = Core.sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id])
-    .sort((a, b) => plusMinus[b.id].net - plusMinus[a.id].net);
+  const rows = Core.plusMinusOrder(state, plusMinus);
   return '<table class="pm' + (season ? ' season' : '') + '"><thead><tr><th scope="col">Spelare</th>' + (season ? '<th scope="col">Match</th>' : '') + '<th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
     rows.map((p) => {
       const x = plusMinus[p.id];
@@ -937,6 +1033,9 @@ function matchAction(act, value) {
   if (act === 'open') return openReport(value);
   if (act === 'report') return openReport(m.id);
   if (act === 'close') return closeReport();
+  if (act === 'share') return shareText(Core.matchText(state, m));
+  if (act === 'shareseason') return shareText(Core.seasonText(state));
+  if (act === 'csv') return shareSeasonCsv();
   if (act === 'shots') return openShots(m);
   if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
   if (act === 'editgoal') return openGoal(m, null, { event: m.events.find((e) => e.id === value) });
@@ -1194,7 +1293,9 @@ function renderSeason() {
         ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst +
         '</div></span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
         '</span><span class="chev">›</span></button>';
-    }).join('') + '</div></section>';
+    }).join('') + '</div></section>' +
+    '<div class="btn-pair"><button class="btn primary block" data-match="shareseason">Dela säsongen</button>' +
+    '<button class="btn block" data-match="csv">Excel-fil</button></div>';
 }
 
 /* ---------- Håll skärmen tänd under match ---------- */
