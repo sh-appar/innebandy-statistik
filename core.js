@@ -46,13 +46,37 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
+  /* Datum och klockslag, t.ex. "2026-12-16 14:05". */
+  function nowText(d) {
+    d = d || new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return todayISO(d) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
   function emptyState() {
     return { schema: SCHEMA_VERSION, settings: defaultSettings(), players: [], lines: [], matches: [] };
   }
 
-  /* Inställningar för hela appen. seasonTypes = matchtyperna som räknas i säsongsvyn. */
+  /* Inställningar för hela appen. seasonTypes = matchtyperna som räknas i säsongsvyn.
+   * teamName är valfritt och används i delade texter och filnamn. I appen står det "Vi". */
   function defaultSettings() {
-    return { showNicknames: false, seasonTypes: ['serie', 'cup'] };
+    return { teamName: '', showNicknames: false, seasonTypes: ['serie', 'cup'] };
+  }
+
+  const MAX_TEAM_NAME = 40;
+
+  function cleanTeamName(name) {
+    return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_TEAM_NAME).trim() : '';
+  }
+
+  function setTeamName(state, name) {
+    state.settings.teamName = cleanTeamName(name);
+  }
+
+  /* Början på filnamn: "Västerås IBF" blir "vasteras-ibf". Utan lagnamn "innebandy". */
+  function filePrefix(state) {
+    return state.settings.teamName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'innebandy';
   }
 
   /* ---------- Trupp ---------- */
@@ -555,12 +579,13 @@
   /* Matchen som text för sms, WhatsApp och liknande. */
   function matchText(state, match) {
     const s = matchSummary(state, match);
+    const us = state.settings.teamName || 'Vi';
     const all = sortedPlayers(state, { includeArchived: true });
     const shots = (get) => 'på mål ' + get(s.onTargetFor) + '–' + get(s.onTargetAgainst) + ', alla skott ' + get(s.shotsFor) + '–' + get(s.shotsAgainst);
     const out = [
-      'Vi – ' + match.opponent + ' ' + s.goalsFor.total + '–' + s.goalsAgainst.total,
+      us + ' – ' + match.opponent + ' ' + s.goalsFor.total + '–' + s.goalsAgainst.total,
       match.date + ', ' + MATCH_TYPE_LABELS[match.type].toLowerCase() + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
-      '', 'Skott (vi–' + match.opponent + ')',
+      '', 'Skott (' + us + ' – ' + match.opponent + ')',
     ];
     for (const p of s.periods) {
       if (!match.finished && p > match.period && !match.events.some((e) => e.period === p)) continue;
@@ -573,7 +598,7 @@
     if (goals.length) out.push('', 'Mål');
     for (const g of goals) {
       const names = all.filter((p) => (g.event.onIce || []).includes(p.id)).map((p) => playerLabel(state, p));
-      out.push(g.goalsFor + '–' + g.goalsAgainst + ' ' + (g.event.team === 'for' ? 'Vi' : match.opponent) + ' (' + PERIOD_SHORT[g.event.period] + ', ' +
+      out.push(g.goalsFor + '–' + g.goalsAgainst + ' ' + (g.event.team === 'for' ? us : match.opponent) + ' (' + PERIOD_SHORT[g.event.period] + ', ' +
         STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : g.event.strength === 'lika' ? ', spelare saknas' : ''));
     }
     out.push('', 'Plus/minus' + missingText(goalsMissingPlayers(match).length));
@@ -588,7 +613,7 @@
   function seasonText(state) {
     const s = selectedSeason(state);
     const out = [
-      'Säsongen (' + state.settings.seasonTypes.map((t) => MATCH_TYPE_LABELS[t].toLowerCase()).join(', ') + '), ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher'),
+      (state.settings.teamName ? state.settings.teamName + ', säsongen (' : 'Säsongen (') + state.settings.seasonTypes.map((t) => MATCH_TYPE_LABELS[t].toLowerCase()).join(', ') + '), ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher'),
       'Vinster ' + s.wins + ', oavgjorda ' + s.draws + ', förluster ' + s.losses,
       'Mål ' + s.goalsFor + '–' + s.goalsAgainst + ', på mål ' + s.onTargetFor + '–' + s.onTargetAgainst + ', alla skott ' + s.shotsFor + '–' + s.shotsAgainst,
       'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst, s.onTargetAgainst)),
@@ -630,8 +655,14 @@
 
   const BACKUP_APP = 'innebandystatistik';
 
-  function createBackup(state) {
-    return JSON.stringify({ app: BACKUP_APP, savedAt: todayISO(), data: state });
+  function createBackup(state, now) {
+    return JSON.stringify({ app: BACKUP_APP, savedAt: nowText(now), data: state });
+  }
+
+  /* Klockslaget är med så att flera kopior från samma dag går att skilja åt.
+   * Punkt i stället för kolon, eftersom kolon inte är tillåtet i filnamn. */
+  function backupName(state, now) {
+    return filePrefix(state) + '-' + nowText(now).replace(' ', '-').replace(':', '.') + '.txt';
   }
 
   /* Läser en säkerhetskopia och returnerar ett komplett läge. Allt kontrolleras innan något
@@ -666,7 +697,7 @@
       ok(unique(m.events));
     }
     ok(unique(d.players) && unique(d.lines) && unique(d.matches));
-    return { state: normalize(d), savedAt: /^\d{4}-\d\d-\d\d$/.test(raw.savedAt) ? raw.savedAt : null };
+    return { state: normalize(d), savedAt: /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/.test(raw.savedAt) ? raw.savedAt : null };
   }
 
   /* ---------- Lagring ---------- */
@@ -676,6 +707,7 @@
     const s = emptyState();
     if (!raw || typeof raw !== 'object') return s;
     s.settings = Object.assign(defaultSettings(), raw.settings && typeof raw.settings === 'object' ? raw.settings : {});
+    s.settings.teamName = cleanTeamName(s.settings.teamName);
     const types = s.settings.seasonTypes;
     s.settings.seasonTypes = MATCH_TYPES.filter((t) => Array.isArray(types) && types.includes(t));
     if (!s.settings.seasonTypes.length) s.settings.seasonTypes = defaultSettings().seasonTypes;
@@ -707,13 +739,13 @@
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
     STRENGTHS, STRENGTH_LABELS, MATCH_TYPES, MATCH_TYPE_LABELS, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
-    uid, todayISO, emptyState,
-    defaultSettings, displayName, playerLabel,
+    uid, todayISO, nowText, emptyState,
+    defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
-    matchText, seasonText, seasonCsv, createBackup, readBackup,
+    matchText, seasonText, seasonCsv, createBackup, backupName, readBackup,
     normalize, load, save,
   };
 });

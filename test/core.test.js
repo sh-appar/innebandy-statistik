@@ -398,7 +398,7 @@ test('mållistan går i periodordning med löpande ställning', () => {
 
 test('äldre sparad data utan inställningar får standardvärden', () => {
   const old = { getItem() { return JSON.stringify({ players: [], lines: [], matches: [] }); } };
-  assert.deepEqual(Core.load(old).settings, { showNicknames: false, seasonTypes: ['serie', 'cup'] });
+  assert.deepEqual(Core.load(old).settings, { teamName: '', showNicknames: false, seasonTypes: ['serie', 'cup'] });
 });
 
 test('spara och läsa tillbaka ger samma data', () => {
@@ -462,7 +462,17 @@ test('säkerhetskopia: ut och in ger samma data', () => {
   s.settings.showNicknames = true;
   const r = Core.readBackup('\ufeff' + Core.createBackup(s));
   assert.deepEqual(r.state, s);
-  assert.equal(r.savedAt, Core.todayISO());
+  assert.match(r.savedAt, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+});
+
+test('säkerhetskopia: klockslag i filen och filnamnet, äldre kopior med bara datum går att läsa', () => {
+  const { s } = setup();
+  const now = new Date(2026, 11, 16, 9, 5);
+  assert.equal(Core.backupName(s, now), 'innebandy-2026-12-16-09.05.txt');
+  const text = Core.createBackup(s, now);
+  assert.equal(Core.readBackup(text).savedAt, '2026-12-16 09:05');
+  assert.equal(Core.readBackup(text.replace('2026-12-16 09:05', '2026-12-16')).savedAt, '2026-12-16');
+  assert.equal(Core.readBackup(text.replace('2026-12-16 09:05', 'x')).savedAt, null);
 });
 
 test('säkerhetskopia: främmande, skadade och nyare filer nekas', () => {
@@ -549,6 +559,21 @@ test('äldre matcher utan typ blir serie, okända inställningar rättas', () =>
   const s = Core.normalize({ settings: { seasonTypes: ['x'] }, matches: [{ id: 'a' }] });
   assert.equal(s.matches[0].type, 'serie');
   assert.deepEqual(s.settings.seasonTypes, ['serie', 'cup']);
+});
+
+test('lagnamn: i filnamn och delade texter, annars "innebandy" och "Vi"', () => {
+  const { s, m } = setup();
+  assert.equal(Core.filePrefix(s), 'innebandy');
+  assert.ok(Core.matchText(s, m).startsWith('Vi – '));
+  Core.setTeamName(s, '  Västerås   IBF / Dam ');
+  assert.equal(s.settings.teamName, 'Västerås IBF / Dam');
+  assert.equal(Core.filePrefix(s), 'vasteras-ibf-dam');
+  assert.ok(Core.matchText(s, m).startsWith('Västerås IBF / Dam – '));
+  assert.ok(Core.seasonText(s).startsWith('Västerås IBF / Dam, säsongen (serie, cup)'));
+  assert.equal(Core.readBackup(Core.createBackup(s)).state.settings.teamName, 'Västerås IBF / Dam');
+  Core.setTeamName(s, '!!');
+  assert.equal(Core.filePrefix(s), 'innebandy');
+  assert.equal(Core.normalize({ settings: { teamName: 5 } }).settings.teamName, '');
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */

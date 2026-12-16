@@ -323,6 +323,9 @@
   <div class="sheet">
     <div class="sheet-head"><h3>Inställningar</h3></div>
     <div class="sheet-body">
+      <label class="field"><span>Lagets namn (valfritt)</span>
+        <input type="text" id="setTeam" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
+      <p class="hint">Används i filnamn och när du delar. I appen står det alltid "Vi".</p>
       <label class="switch-row">
         <span class="main"><span class="title">Visa smeknamn</span>
           <span class="sub">Smeknamnet visas i stället för namnet överallt där det finns, även i statistik och delade filer.</span></span>
@@ -341,7 +344,7 @@
         <p class="error" id="backupMsg" role="status"></p>
       </div>
     </div>
-    <div class="sheet-foot"><button type="button" class="btn primary" id="btnSettingsClose">Klar</button></div>
+    <div class="sheet-foot"><button type="button" class="btn primary" id="btnSettingsClose" autofocus>Klar</button></div>
   </div>
 </dialog>
 
@@ -423,7 +426,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=5f0cee9e"></script>
+<script src="core.js?v=80a93a12"></script>
 <script>
 'use strict';
 
@@ -470,11 +473,15 @@ function otherName(p) {
 
 /* ================= Inställningar ================= */
 $('#btnSettings').addEventListener('click', () => {
+  $('#setTeam').value = state.settings.teamName;
   $('#setNick').checked = !!state.settings.showNicknames;
   $('#backupMsg').textContent = '';
   showLastBackup();
   $('#dlgSettings').showModal();
 });
+$('#setTeam').maxLength = Core.MAX_TEAM_NAME;
+$('#setTeam').addEventListener('input', (e) => { Core.setTeamName(state, e.target.value); persist(); });
+$('#setTeam').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('#setNick').addEventListener('change', (e) => {
   state.settings.showNicknames = e.target.checked;
   persist(); render();
@@ -512,7 +519,8 @@ async function shareFile(file) {
 
 /* .txt i stället för .json, eftersom Android inte tillåter att json-filer delas. */
 function backupFile() {
-  return new File([Core.createBackup(state)], 'innebandystatistik-kopia-' + Core.todayISO() + '.txt', { type: 'text/plain' });
+  const now = new Date();
+  return new File([Core.createBackup(state, now)], Core.backupName(state, now), { type: 'text/plain' });
 }
 
 const BACKUP_KEY = 'innebandy-senaste-kopia';
@@ -522,7 +530,7 @@ function showLastBackup() {
 }
 function backupDone(how) {
   if (how === 'cancelled') return;
-  try { localStorage.setItem(BACKUP_KEY, Core.todayISO()); } catch (e) { /* bara en påminnelse */ }
+  try { localStorage.setItem(BACKUP_KEY, Core.nowText()); } catch (e) { /* bara en påminnelse */ }
   showLastBackup();
   $('#backupMsg').style.color = 'var(--good)';
   $('#backupMsg').textContent = how === 'shared' ? 'Kopian är skickad.' : 'Kopian sparas bland dina nedladdade filer.';
@@ -555,7 +563,7 @@ $('#restoreFile').addEventListener('change', async (e) => {
 });
 
 async function shareSeasonCsv() {
-  const how = await shareFile(new File([Core.seasonCsv(state)], 'innebandy-sasong-' + Core.todayISO() + '.csv', { type: 'text/csv' }));
+  const how = await shareFile(new File([Core.seasonCsv(state)], Core.filePrefix(state) + '-sasong-' + Core.todayISO() + '.csv', { type: 'text/csv' }));
   if (how === 'saved') toast('Filen sparas bland dina nedladdade filer.');
 }
 
