@@ -467,6 +467,26 @@ function render() {
   else if (tab === 'match') v.innerHTML = renderMatch();
   else v.innerHTML = renderSeason();
   updateWakeLock();
+  saveView();
+}
+
+/* Vyn sparas så länge fliken lever, så att en omladdning stannar kvar där man var. */
+const VIEW_KEY = 'innebandy-vy';
+function saveView() {
+  try { sessionStorage.setItem(VIEW_KEY, JSON.stringify({ tab, reportId })); } catch (e) { /* vyn glöms bara */ }
+}
+function restoreView() {
+  let v = null;
+  try { v = JSON.parse(sessionStorage.getItem(VIEW_KEY)); } catch (e) { /* börja om från start */ }
+  if (!v || !['trupp', 'match', 'sasong'].includes(v.tab)) return false;
+  setTab(v.tab);
+  if (v.reportId && Core.getMatch(state, v.reportId)) {
+    reportId = v.reportId;
+    /* Steget i historiken finns oftast kvar efter en omladdning. */
+    if (!(history.state && history.state.report)) history.pushState({ report: true }, '');
+    render();
+  }
+  return true;
 }
 
 /* ================= Trupp ================= */
@@ -1195,8 +1215,8 @@ async function updateWakeLock() {
 document.addEventListener('visibilitychange', updateWakeLock);
 
 /* ================= Start ================= */
-/* Pågår en match öppnas den direkt, t.ex. om appen har stängts av misstag. */
-setTab(Core.activeMatch(state) ? 'match' : 'trupp');
+/* Omladdning: samma vy som nyss. Annars öppnas en pågående match direkt, t.ex. om appen har stängts av misstag. */
+if (!restoreView()) setTab(Core.activeMatch(state) ? 'match' : 'trupp');
 </script>
 </body>
 </html>
