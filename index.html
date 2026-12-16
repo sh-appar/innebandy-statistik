@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>Innebandystatistik</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Innebandy">
 <style>
   :root{
     --bg:#eef2f6; --panel:#ffffff; --line:#d7dee6; --text:#1d2733; --muted:#6b7785;
@@ -32,6 +36,8 @@
   .head-in{display:flex;align-items:center;justify-content:space-between}
   .icon-btn{border:0;background:none;font-size:22px;width:44px;height:44px;margin:-8px -8px -8px 0;border-radius:10px}
   .icon-btn:active{background:#f0f2f5}
+  .head-btns{display:flex;align-items:center;gap:12px}
+  .update{border:0;border-radius:16px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;padding:0 14px;height:32px;margin:-4px 0}
   header h1{font-size:18px;margin:0}
   header h1 span{color:var(--accent)}
   main{max-width:640px;margin:0 auto;padding:14px 12px 24px}
@@ -278,7 +284,8 @@
 <body>
 
 <header><div class="head-in"><h1>Innebandy<span>statistik</span></h1>
-  <button class="icon-btn" id="btnSettings" aria-label="Inställningar">⚙️</button></div></header>
+  <div class="head-btns"><button class="update" id="btnUpdate" hidden>Uppdatera</button>
+  <button class="icon-btn" id="btnSettings" aria-label="Inställningar">⚙️</button></div></div></header>
 <main id="view"></main>
 
 <nav class="tabs" aria-label="Huvudmeny">
@@ -1365,6 +1372,30 @@ async function updateWakeLock() {
   } catch (e) { wakeLock = null; }   /* t.ex. batterisparläge: skärmen släcks som vanligt */
 }
 document.addEventListener('visibilitychange', updateWakeLock);
+
+/* ================= Offline och uppdateringar ================= */
+/* En ny version laddas ner i bakgrunden men börjar gälla först när man trycker på "Uppdatera".
+ * Appen laddar alltså aldrig om av sig själv mitt i en match. */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  let updating = false;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const offer = () => { $('#btnUpdate').hidden = !(reg.waiting && navigator.serviceWorker.controller); };
+    offer();
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      sw.addEventListener('statechange', offer);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});   /* utan internet: försök nästa gång */
+    });
+    $('#btnUpdate').addEventListener('click', () => {
+      if (!reg.waiting) return;
+      updating = true;
+      reg.waiting.postMessage('uppdatera');
+    });
+  }).catch(() => { /* appen fungerar ändå, men kräver internet */ });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) location.reload(); });
+}
 
 /* ================= Start ================= */
 /* Omladdning: samma vy som nyss. Annars öppnas en pågående match direkt, t.ex. om appen har stängts av misstag. */
