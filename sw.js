@@ -3,7 +3,7 @@
  * telefonen den nya versionen i bakgrunden, och appen visar knappen "Uppdatera". */
 'use strict';
 
-const INDEX_HASH = 'c2d50cb2';
+const INDEX_HASH = 'a79b9e6a';
 const CACHE = 'innebandy-' + INDEX_HASH;
 const OTHER_FILES = ['manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 

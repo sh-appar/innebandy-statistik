@@ -478,9 +478,9 @@ test('säkerhetskopia: klockslag i filen och filnamnet, äldre kopior med bara d
 test('säkerhetskopia: främmande, skadade och nyare filer nekas', () => {
   const { s, m, L1 } = setup();
   Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
-  assert.throws(() => Core.readBackup('hej'), /inte en säkerhetskopia/);
-  assert.throws(() => Core.readBackup('{"players":[]}'), /inte en säkerhetskopia/);
-  assert.throws(() => Core.readBackup(Core.createBackup(s).slice(0, -20)), /inte en säkerhetskopia/);
+  assert.throws(() => Core.readBackup('hej'), /inte från Innebandystatistik/);
+  assert.throws(() => Core.readBackup('{"players":[]}'), /inte från Innebandystatistik/);
+  assert.throws(() => Core.readBackup(Core.createBackup(s).slice(0, -20)), /inte från Innebandystatistik/);
   const broken = (change) => {
     const b = JSON.parse(Core.createBackup(s));
     change(b.data);
@@ -574,6 +574,43 @@ test('lagnamn: i filnamn och delade texter, annars "innebandy" och "Vi"', () => 
   Core.setTeamName(s, '!!');
   assert.equal(Core.filePrefix(s), 'innebandy');
   assert.equal(Core.normalize({ settings: { teamName: 5 } }).settings.teamName, '');
+});
+
+test('matchfil: läggs till utan att röra annat, känner igen spelare och match', () => {
+  const { s, m, L1 } = setup();
+  const coach = Core.readBackup(Core.createBackup(Object.assign({}, s, { matches: [] }))).state;
+  const own = Core.createMatch(coach, { opponent: 'Egen', rosterIds: m.rosterIds });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  m.finished = true;
+  const f = Core.readBackup(Core.createMatchFile(s, m));
+  assert.equal(f.kind, 'match');
+  assert.equal(Core.readBackup(Core.createBackup(s)).kind, 'backup');
+  const before = JSON.stringify(coach);
+  const r = Core.importMatch(coach, f.state);
+  assert.equal(JSON.stringify(coach), before);
+  assert.deepEqual([r.replaced, r.added.length, r.state.matches.length], [null, 0, 2]);
+  assert.deepEqual(r.state.matches[0], own);
+  assert.deepEqual(r.state.matches[1], m);
+  assert.deepEqual(r.state.settings, coach.settings);
+  assert.deepEqual(r.state.lines, coach.lines);
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  const again = Core.importMatch(r.state, Core.readBackup(Core.createMatchFile(s, m)).state);
+  assert.equal(again.state.matches.length, 2);
+  assert.equal(Core.matchSummary(again.state, again.replaced).goalsFor.total, 1);
+  assert.equal(Core.matchSummary(again.state, again.match).goalsFor.total, 2);
+});
+
+test('matchfil: annan trupp, samma namn kopplas ihop och nya spelare läggs till', () => {
+  const a = Core.emptyState(), b = Core.emptyState();
+  const pa = ['Anna', 'Cia', 'Maja', 'Ny'].map((name, i) => Core.addPlayer(a, { name, number: i + 1 }));
+  const pb = ['anna ', 'Cia', 'Maja'].map((name, i) => Core.addPlayer(b, { name, number: i + 2 }));
+  const m = Core.createMatch(a, { opponent: 'Å/Ö Lag', rosterIds: pa.map((p) => p.id) });
+  Core.addEvent(a, m, { type: 'goal', team: 'for', strength: 'lika', onIce: pa.map((p) => p.id) });
+  const r = Core.importMatch(b, Core.readBackup(Core.createMatchFile(a, m)).state);
+  assert.deepEqual(r.added.map((p) => [p.name, p.number]), [['Ny', null]]);
+  assert.deepEqual(r.match.events[0].onIce, pb.map((p) => p.id).concat(pa[3].id));
+  assert.equal(Core.matchSummary(r.state, r.match).plusMinus[pb[0].id].net, 1);
+  assert.equal(Core.matchFileName(m), 'match-a-o-lag-' + m.date + '.txt');
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */

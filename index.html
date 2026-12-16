@@ -424,9 +424,11 @@
   </div>
 </dialog>
 
+<input type="file" id="matchFile" hidden>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=80a93a12"></script>
+<script src="core.js?v=d3af0d4e"></script>
 <script>
 'use strict';
 
@@ -539,12 +541,53 @@ function backupDone(how) {
 $('#btnBackupShare').addEventListener('click', async () => backupDone(await shareFile(backupFile())));
 $('#btnBackupSave').addEventListener('click', () => { downloadFile(backupFile()); backupDone('saved'); });
 $('#btnRestore').addEventListener('click', () => $('#restoreFile').click());
+function resultText(m) {
+  const s = Core.matchSummary(state, m);
+  return s.goalsFor.total + '–' + s.goalsAgainst.total;
+}
+
+/* Lägger till en match från en kollegas telefon. Allt annat i appen lämnas orört. */
+function addMatchFromFile(incoming) {
+  const r = Core.importMatch(state, incoming);
+  const name = 'matchen mot ' + r.match.opponent + ' ' + r.match.date;
+  const people = r.added.length ? '\n\nNya spelare som läggs till i truppen: ' + r.added.map((p) => Core.playerLabel(r.state, p)).join(', ') + '.' : '';
+  const question = r.replaced
+    ? 'Du har redan ' + name + ' (' + resultText(r.replaced) + '). Ersätta den med matchen i filen (' + resultText(r.match) + ')? Dina andra matcher påverkas inte.'
+    : 'Lägga till ' + name + ' (' + resultText(r.match) + ')? Dina andra matcher påverkas inte.';
+  if (!confirm(question + people)) return;
+  Core.save(localStorage, r.state);
+  Object.assign(state, r.state);
+  $('#dlgSettings').close();
+  setTab('match');
+  openReport(r.match.id);
+  toast(r.replaced ? 'Matchen är ersatt.' : 'Matchen är tillagd.');
+}
+
+$('#matchFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const read = Core.readBackup(await file.text());
+    if (read.kind === 'match') addMatchFromFile(read.state);
+    else toast('Det här är en hel säkerhetskopia, inte en matchfil. Den läses in under ⚙️.');
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    e.target.value = '';
+  }
+});
+
+async function sendMatchFile(m) {
+  const how = await shareFile(new File([Core.createMatchFile(state, m)], Core.matchFileName(m), { type: 'text/plain' }));
+  if (how === 'saved') toast('Filen sparas bland dina nedladdade filer.');
+}
+
 $('#restoreFile').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    const text = await file.text();
-    const backup = Core.readBackup(text);
+    const backup = Core.readBackup(await file.text());
+    if (backup.kind === 'match') return addMatchFromFile(backup.state);
     const count = (s) => s.players.length + ' spelare och ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher');
     if (!confirm('Kopian' + (backup.savedAt ? ' från ' + backup.savedAt : '') + ' har ' + count(backup.state) + '.\n\nDen ersätter allt i telefonen (' +
       count(state) + '). Det går inte att ångra. Fortsätta?')) return;
@@ -909,7 +952,11 @@ function renderReport(m) {
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
     '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' +
-    '<button class="btn primary block" data-match="share">Dela ' + (m.finished ? 'matchen' : 'ställningen hittills') + '</button>' +
+    (m.finished
+      ? '<div class="btn-pair"><button class="btn primary block" data-match="share">Dela som text</button>' +
+        '<button class="btn block" data-match="sendfile">Skicka matchfil</button></div>' +
+        '<p class="hint">Matchfilen är till för någon annan som har appen. Den läses in under Match → Läs in match.</p>'
+      : '<button class="btn primary block" data-match="share">Dela ställningen hittills</button>') +
     (m.finished && !Core.activeMatch(state) ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
 }
 
@@ -1000,6 +1047,7 @@ $('#sClose').addEventListener('click', () => $('#dlgShots').close());
 function renderMatchList() {
   const enough = Core.sortedPlayers(state).filter((p) => p.role === 'ute').length >= Core.MIN_ON_ICE;
   let h = '<section><button class="btn primary block" data-match="new"' + (enough ? '' : ' disabled') + '>+ Ny match</button>' +
+    '<button class="btn block" data-match="readfile">Läs in match från fil</button>' +
     (enough ? '' : '<p class="hint">Lägg först till minst ' + Core.MIN_ON_ICE + ' utespelare under Trupp.</p>') + '</section>';
   const list = Core.seasonSummary(state).matches.reverse();
   h += '<section><div class="sec-head"><h2>Spelade matcher</h2><span class="count">' + list.length + '</span></div><div class="card">';
@@ -1064,6 +1112,8 @@ function matchAction(act, value) {
   if (act === 'open') return openReport(value);
   if (act === 'report') return openReport(m.id);
   if (act === 'close') return closeReport();
+  if (act === 'sendfile') return sendMatchFile(m);
+  if (act === 'readfile') return $('#matchFile').click();
   if (act === 'share') return shareText(Core.matchText(state, m));
   if (act === 'shareseason') return shareText(Core.seasonText(state));
   if (act === 'seasontype') {

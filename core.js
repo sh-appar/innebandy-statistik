@@ -73,10 +73,15 @@
     state.settings.teamName = cleanTeamName(name);
   }
 
-  /* Början på filnamn: "Västerås IBF" blir "vasteras-ibf". Utan lagnamn "innebandy". */
+  /* "Västerås IBF" blir "vasteras-ibf". */
+  function fileWord(text) {
+    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  /* Början på filnamn: lagets namn, eller "innebandy" om det saknas. */
   function filePrefix(state) {
-    return state.settings.teamName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'innebandy';
+    return fileWord(state.settings.teamName) || 'innebandy';
   }
 
   /* ---------- Trupp ---------- */
@@ -665,14 +670,58 @@
     return filePrefix(state) + '-' + nowText(now).replace(' ', '-').replace(':', '.') + '.txt';
   }
 
-  /* Läser en säkerhetskopia och returnerar ett komplett läge. Allt kontrolleras innan något
+  /* Matchfil: en enda match och spelarna i den, för att läggas till i en annan telefon.
+   * Samma format som en säkerhetskopia, så att den kontrolleras på samma sätt. */
+  function createMatchFile(state, match, now) {
+    const data = {
+      schema: SCHEMA_VERSION, lines: [], matches: [match],
+      players: state.players.filter((p) => match.rosterIds.includes(p.id)),
+    };
+    return JSON.stringify({ app: BACKUP_APP, kind: 'match', savedAt: nowText(now), data });
+  }
+
+  function matchFileName(match) {
+    return ['match', fileWord(match.opponent), match.date].filter(Boolean).join('-') + '.txt';
+  }
+
+  /* Lägger till matchen från en matchfil. Ändrar inte state utan returnerar ett nytt läge,
+   * så att användaren kan godkänna först. Finns matchen redan ersätts den (replaced = den gamla).
+   * Spelare känns igen på id, annars på namn. Okända läggs till i truppen (added). */
+  function importMatch(state, incoming) {
+    const next = JSON.parse(JSON.stringify(state));
+    const match = JSON.parse(JSON.stringify(incoming.matches[0]));
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const ids = {}, added = [];
+    for (const p of incoming.players) if (getPlayer(next, p.id)) ids[p.id] = p.id;
+    for (const p of incoming.players) {
+      if (ids[p.id]) continue;
+      const free = next.players.filter((x) => same(x.name, p.name) && !Object.values(ids).includes(x.id));
+      const known = free.find((x) => x.number === p.number) || (free.length === 1 ? free[0] : null);
+      if (known) { ids[p.id] = known.id; continue; }
+      const player = Object.assign({}, p, { archived: false });
+      if (next.players.some((x) => !x.archived && x.number != null && x.number === p.number)) player.number = null;
+      next.players.push(player);
+      added.push(player);
+      ids[p.id] = p.id;
+    }
+    match.rosterIds = match.rosterIds.map((id) => ids[id]);
+    for (const e of match.events) if (e.onIce) e.onIce = e.onIce.map((id) => ids[id]);
+    match.finished = true;
+    const i = next.matches.findIndex((m) => m.id === match.id);
+    const replaced = i === -1 ? null : next.matches[i];
+    if (replaced) next.matches[i] = match;
+    else next.matches.push(match);
+    return { state: next, match, replaced, added };
+  }
+
+  /* Läser en säkerhetskopia eller matchfil (kind: 'backup' eller 'match'). Allt kontrolleras innan något
    * används, så att en trasig eller främmande fil aldrig kan ersätta datan i telefonen. */
   function readBackup(text) {
     let raw;
     try { raw = JSON.parse(String(text).replace(/^\ufeff/, '')); } catch (e) { raw = null; }
-    if (!raw || raw.app !== BACKUP_APP || !raw.data) throw new Error('Filen är inte en säkerhetskopia från Innebandystatistik.');
-    if (raw.data.schema > SCHEMA_VERSION) throw new Error('Kopian kommer från en nyare version av appen. Ladda om sidan och försök igen.');
-    const ok = (cond) => { if (!cond) throw new Error('Säkerhetskopian är skadad och kan inte läsas in.'); };
+    if (!raw || raw.app !== BACKUP_APP || !raw.data) throw new Error('Filen är inte från Innebandystatistik.');
+    if (raw.data.schema > SCHEMA_VERSION) throw new Error('Filen kommer från en nyare version av appen. Ladda om sidan och försök igen.');
+    const ok = (cond) => { if (!cond) throw new Error('Filen är skadad och kan inte läsas in.'); };
     const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
     const isId = (x) => typeof x === 'string' && /^[a-z0-9]+$/i.test(x);
     const isText = (x) => typeof x === 'string';
@@ -697,7 +746,9 @@
       ok(unique(m.events));
     }
     ok(unique(d.players) && unique(d.lines) && unique(d.matches));
-    return { state: normalize(d), savedAt: /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/.test(raw.savedAt) ? raw.savedAt : null };
+    const kind = raw.kind === 'match' ? 'match' : 'backup';
+    ok(kind === 'backup' || d.matches.length === 1);
+    return { kind, state: normalize(d), savedAt: /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/.test(raw.savedAt) ? raw.savedAt : null };
   }
 
   /* ---------- Lagring ---------- */
@@ -745,7 +796,7 @@
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
-    matchText, seasonText, seasonCsv, createBackup, backupName, readBackup,
+    matchText, seasonText, seasonCsv, createBackup, backupName, readBackup, createMatchFile, matchFileName, importMatch,
     normalize, load, save,
   };
 });
