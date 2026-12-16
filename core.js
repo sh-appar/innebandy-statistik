@@ -23,6 +23,10 @@
   const STRENGTHS = ['lika', 'pp', 'bp'];
   const STRENGTH_LABELS = { lika: 'Lika', pp: 'PP', bp: 'BP' };
 
+  /* Matchtyp. Matcher sparade före uppdelningen räknas som serie. */
+  const MATCH_TYPES = ['serie', 'cup', 'traning'];
+  const MATCH_TYPE_LABELS = { serie: 'Serie', cup: 'Cup', traning: 'Träningsmatch' };
+
   /* Antal utespelare som får väljas vid ett mål i lika numerär. */
   const MIN_ON_ICE = 3;
   const MAX_ON_ICE = 6;
@@ -46,9 +50,9 @@
     return { schema: SCHEMA_VERSION, settings: defaultSettings(), players: [], lines: [], matches: [] };
   }
 
-  /* Inställningar för hela appen. */
+  /* Inställningar för hela appen. seasonTypes = matchtyperna som räknas i säsongsvyn. */
   function defaultSettings() {
-    return { showNicknames: false };
+    return { showNicknames: false, seasonTypes: ['serie', 'cup'] };
   }
 
   /* ---------- Trupp ---------- */
@@ -200,7 +204,8 @@
   /* ---------- Match ---------- */
 
   /* Kontrollerar motståndare och matchtrupp. */
-  function checkMatch(state, { opponent, date, rosterIds }) {
+  function checkMatch(state, { opponent, date, rosterIds, type = 'serie' }) {
+    if (!MATCH_TYPES.includes(type)) throw new Error('Okänd matchtyp.');
     const name = String(opponent || '').trim();
     if (!name) throw new Error('Skriv vilka ni möter.');
     const ids = Array.from(new Set(rosterIds || [])).filter((id) => getPlayer(state, id));
@@ -210,7 +215,7 @@
     if (ids.filter((id) => getPlayer(state, id).role !== 'mv').length < MIN_ON_ICE) {
       throw new Error('Välj minst ' + MIN_ON_ICE + ' utespelare.');
     }
-    return { opponent: name, date: date || todayISO(), rosterIds: ids };
+    return { opponent: name, date: date || todayISO(), type, rosterIds: ids };
   }
 
   function createMatch(state, fields) {
@@ -219,6 +224,7 @@
       id: uid(),
       date: checked.date,
       opponent: checked.opponent,
+      type: checked.type,
       rosterIds: checked.rosterIds,
       period: 1,
       events: [],
@@ -458,8 +464,9 @@
 
   /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
    * "Matcher" räknar de matcher spelaren var med i truppen.
-   * finishedOnly: hoppa över en pågående match, så att vinster och förluster blir rätt. */
-  function seasonSummary(state, { finishedOnly } = {}) {
+   * finishedOnly: hoppa över en pågående match, så att vinster och förluster blir rätt.
+   * types: räkna bara de här matchtyperna. */
+  function seasonSummary(state, { finishedOnly, types } = {}) {
     const players = {};
     const matches = [];
     let onTargetFor = 0, onTargetAgainst = 0;
@@ -473,7 +480,9 @@
       for (const k of measures) perPeriod[p][k] = 0;
     }
 
-    const sorted = state.matches.filter((m) => m.finished || !finishedOnly).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+    const sorted = state.matches
+      .filter((m) => (m.finished || !finishedOnly) && (!types || types.includes(m.type)))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
     for (const m of sorted) {
       const s = matchSummary(state, m);
       shotsFor += s.shotsFor.total;
@@ -493,7 +502,7 @@
       else if (s.goalsFor.total < s.goalsAgainst.total) losses++;
       else draws++;
       matches.push({
-        id: m.id, date: m.date, opponent: m.opponent, missingPlayers: missing,
+        id: m.id, date: m.date, opponent: m.opponent, type: m.type, missingPlayers: missing,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
         shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
         onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total,
@@ -513,6 +522,20 @@
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
     return { players, matches, wins, draws, losses, missingPlayers, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+  }
+
+  /* Säsongen som den visas och delas: avslutade matcher av de valda typerna. */
+  function selectedSeason(state) {
+    return seasonSummary(state, { finishedOnly: true, types: state.settings.seasonTypes });
+  }
+
+  /* Slår av eller på en matchtyp i säsongen. Den sista går inte att slå av. */
+  function toggleSeasonType(state, type) {
+    const now = state.settings.seasonTypes;
+    const next = MATCH_TYPES.filter((t) => (t === type ? !now.includes(t) : now.includes(t)));
+    if (!next.length) return false;
+    state.settings.seasonTypes = next;
+    return true;
   }
 
   /* ---------- Dela ---------- */
@@ -536,7 +559,7 @@
     const shots = (get) => 'på mål ' + get(s.onTargetFor) + '–' + get(s.onTargetAgainst) + ', alla skott ' + get(s.shotsFor) + '–' + get(s.shotsAgainst);
     const out = [
       'Vi – ' + match.opponent + ' ' + s.goalsFor.total + '–' + s.goalsAgainst.total,
-      match.date + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
+      match.date + ', ' + MATCH_TYPE_LABELS[match.type].toLowerCase() + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
       '', 'Skott (vi–' + match.opponent + ')',
     ];
     for (const p of s.periods) {
@@ -563,9 +586,9 @@
 
   /* Säsongen som text. Bara avslutade matcher. */
   function seasonText(state) {
-    const s = seasonSummary(state, { finishedOnly: true });
+    const s = selectedSeason(state);
     const out = [
-      'Säsongen, ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher'),
+      'Säsongen (' + state.settings.seasonTypes.map((t) => MATCH_TYPE_LABELS[t].toLowerCase()).join(', ') + '), ' + s.matches.length + (s.matches.length === 1 ? ' match' : ' matcher'),
       'Vinster ' + s.wins + ', oavgjorda ' + s.draws + ', förluster ' + s.losses,
       'Mål ' + s.goalsFor + '–' + s.goalsAgainst + ', på mål ' + s.onTargetFor + '–' + s.onTargetAgainst + ', alla skott ' + s.shotsFor + '–' + s.shotsAgainst,
       'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst, s.onTargetAgainst)),
@@ -583,7 +606,7 @@
 
   /* Säsongen för Excel: semikolon och BOM gör att svensk Excel öppnar filen rätt. */
   function seasonCsv(state) {
-    const s = seasonSummary(state, { finishedOnly: true });
+    const s = selectedSeason(state);
     const cell = (v) => {
       if (typeof v === 'number') return String(v);
       let t = String(v == null ? '' : v);
@@ -595,9 +618,9 @@
       const x = s.players[p.id];
       rows.push([p.number, displayName(state, p), x.games, x.plus, x.minus, x.net]);
     }
-    rows.push([], ['Datum', 'Motståndare', 'Mål vi', 'Mål de', 'På mål vi', 'På mål de', 'Miss vi', 'Miss de', 'Alla skott vi', 'Alla skott de']);
+    rows.push([], ['Datum', 'Motståndare', 'Typ', 'Mål vi', 'Mål de', 'På mål vi', 'På mål de', 'Miss vi', 'Miss de', 'Alla skott vi', 'Alla skott de']);
     for (const m of s.matches) {
-      rows.push([m.date, m.opponent, m.goalsFor, m.goalsAgainst, m.onTargetFor, m.onTargetAgainst,
+      rows.push([m.date, m.opponent, MATCH_TYPE_LABELS[m.type], m.goalsFor, m.goalsAgainst, m.onTargetFor, m.onTargetAgainst,
         m.shotsFor - m.onTargetFor, m.shotsAgainst - m.onTargetAgainst, m.shotsFor, m.shotsAgainst]);
     }
     return '\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
@@ -653,6 +676,9 @@
     const s = emptyState();
     if (!raw || typeof raw !== 'object') return s;
     s.settings = Object.assign(defaultSettings(), raw.settings && typeof raw.settings === 'object' ? raw.settings : {});
+    const types = s.settings.seasonTypes;
+    s.settings.seasonTypes = MATCH_TYPES.filter((t) => Array.isArray(types) && types.includes(t));
+    if (!s.settings.seasonTypes.length) s.settings.seasonTypes = defaultSettings().seasonTypes;
     s.players = Array.isArray(raw.players) ? raw.players : [];
     s.lines = Array.isArray(raw.lines) ? raw.lines : [];
     s.matches = Array.isArray(raw.matches) ? raw.matches : [];
@@ -660,6 +686,7 @@
       if (!Array.isArray(m.events)) m.events = [];
       if (!Array.isArray(m.rosterIds)) m.rosterIds = [];
       if (!m.period) m.period = 1;
+      if (!MATCH_TYPES.includes(m.type)) m.type = 'serie';
     }
     return s;
   }
@@ -679,13 +706,13 @@
 
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
-    STRENGTHS, STRENGTH_LABELS, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
+    STRENGTHS, STRENGTH_LABELS, MATCH_TYPES, MATCH_TYPE_LABELS, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
     uid, todayISO, emptyState,
     defaultSettings, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
-    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, plusMinusOrder,
+    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
     matchText, seasonText, seasonCsv, createBackup, readBackup,
     normalize, load, save,
   };

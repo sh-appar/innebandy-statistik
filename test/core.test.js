@@ -398,7 +398,7 @@ test('mållistan går i periodordning med löpande ställning', () => {
 
 test('äldre sparad data utan inställningar får standardvärden', () => {
   const old = { getItem() { return JSON.stringify({ players: [], lines: [], matches: [] }); } };
-  assert.deepEqual(Core.load(old).settings, { showNicknames: false });
+  assert.deepEqual(Core.load(old).settings, { showNicknames: false, seasonTypes: ['serie', 'cup'] });
 });
 
 test('spara och läsa tillbaka ger samma data', () => {
@@ -498,7 +498,7 @@ test('dela: text för match och säsong, Excel-fil med semikolon', () => {
   assert.ok(Core.seasonText(s).includes('Vinster 0, oavgjorda 1, förluster 0'));
   const csv = Core.seasonCsv(s);
   assert.ok(csv.startsWith('\ufeffNummer;Spelare;'));
-  assert.ok(csv.includes(m.date + ';"A; ""B""";1;1;1;1;0;0;1;1\r\n'));
+  assert.ok(csv.includes(m.date + ';"A; ""B""";Serie;1;1;1;1;0;0;1;1\r\n'));
 });
 
 test('mål utan spelare: räknas som mål, ger plus/minus först när det är ifyllt', () => {
@@ -519,6 +519,36 @@ test('mål utan spelare: räknas som mål, ger plus/minus först när det är if
   assert.equal(Core.matchSummary(s, m).plusMinus[L1[0]].net, -1);
   Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
   assert.equal(Core.goalsMissingPlayers(m).length, 0);
+});
+
+test('matchtyp: träning räknas inte i säsongen förrän den väljs', () => {
+  const { s, m } = setup();
+  assert.equal(m.type, 'serie');
+  m.finished = true;
+  const t = Core.createMatch(s, { opponent: 'T', rosterIds: m.rosterIds, type: 'traning' });
+  t.finished = true;
+  assert.equal(Core.selectedSeason(s).matches.length, 1);
+  assert.equal(Core.seasonSummary(s).matches.length, 2);
+  assert.ok(Core.seasonText(s).startsWith('Säsongen (serie, cup), 1 match\n'));
+  assert.ok(Core.matchText(s, t).includes(', träningsmatch\n'));
+  Core.toggleSeasonType(s, 'traning');
+  assert.deepEqual(s.settings.seasonTypes, ['serie', 'cup', 'traning']);
+  assert.equal(Core.selectedSeason(s).matches.length, 2);
+  Core.toggleSeasonType(s, 'serie');
+  Core.toggleSeasonType(s, 'cup');
+  assert.equal(Core.toggleSeasonType(s, 'traning'), false);
+  assert.deepEqual(s.settings.seasonTypes, ['traning']);
+  Core.updateMatch(s, t, { type: 'cup' });
+  assert.equal(t.type, 'cup');
+  Core.updateMatch(s, t, { opponent: 'Ny' });
+  assert.equal(t.type, 'cup');
+  assert.throws(() => Core.updateMatch(s, t, { type: 'x' }));
+});
+
+test('äldre matcher utan typ blir serie, okända inställningar rättas', () => {
+  const s = Core.normalize({ settings: { seasonTypes: ['x'] }, matches: [{ id: 'a' }] });
+  assert.equal(s.matches[0].type, 'serie');
+  assert.deepEqual(s.settings.seasonTypes, ['serie', 'cup']);
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */

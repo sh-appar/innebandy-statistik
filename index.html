@@ -186,6 +186,7 @@
   .ice b{font-size:20px;line-height:1.2}
   .ice span{font-size:11px;line-height:1.15;width:100%;overflow-wrap:anywhere;hyphens:auto}
   .ice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  #mType button{padding:12px 4px}
   #gStrength button{padding:7px 4px}
   #gStrength button small{display:block;font-weight:400;font-size:12px}
 
@@ -216,6 +217,7 @@
   .pm.totals th,.pm.totals td{width:32%} .pm.totals th:first-child{width:auto}
   .pm.totals th{overflow-wrap:anywhere}
   .pm.totals td{font-weight:700} .pm.totals .for{color:var(--accent)} .pm.totals .against{color:#b3261e}
+  @media (max-width:350px){.pm.totals thead th{font-size:11.5px;padding-left:2px;padding-right:2px}}
   .record{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;padding:12px 4px}
   .record.two{grid-template-columns:1fr 1fr}
   .record.two span{display:block}
@@ -359,6 +361,7 @@
       <label class="field"><span>Motståndare</span>
         <input type="text" id="mOpponent" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
       <label class="field"><span>Datum</span><input type="date" id="mDate"></label>
+      <div class="seg" id="mType"></div>
       <div class="sec-head"><span class="hint">Vilka spelar i dag?</span>
         <button type="button" class="btn link" id="mAll"></button></div>
       <div class="pick-grid" id="mPick"></div>
@@ -413,7 +416,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=d3a0fc32"></script>
+<script src="core.js?v=5f0cee9e"></script>
 <script>
 'use strict';
 
@@ -881,7 +884,7 @@ function renderReport(m) {
     (m.finished ? '<button class="btn link" data-match="edit">Ändra match</button>' : '') + '</div>' +
     '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
-    '<div class="report-date">' + esc(m.date) + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
+    '<div class="report-date">' + esc(m.date) + ' · ' + Core.MATCH_TYPE_LABELS[m.type] + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
     '<section><div class="card">' + statsTable(m, s) + '</div>' +
     '<button class="btn block" data-match="shots">Rätta skott</button></section>' +
     extraSection(m.opponent, { goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
@@ -988,8 +991,8 @@ function renderMatchList() {
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
     h += '<div class="match-row"><button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
-      ' (totalt ' + x.shotsFor + '–' + x.shotsAgainst + ')</div></span>' +
+      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+      ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst + '</div></span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
       '<button class="trash" data-match="delete" data-value="' + esc(x.id) + '" aria-label="Ta bort matchen mot ' + esc(x.opponent) + '">🗑️</button></div>';
   }
@@ -1048,6 +1051,11 @@ function matchAction(act, value) {
   if (act === 'close') return closeReport();
   if (act === 'share') return shareText(Core.matchText(state, m));
   if (act === 'shareseason') return shareText(Core.seasonText(state));
+  if (act === 'seasontype') {
+    if (Core.toggleSeasonType(state, value)) { persist(); render(); }
+    else toast('Minst en matchtyp måste vara vald.');
+    return;
+  }
   if (act === 'csv') return shareSeasonCsv();
   if (act === 'shots') return openShots(m);
   if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
@@ -1082,6 +1090,17 @@ function matchAction(act, value) {
 /* ---------- Dialog: ny match / ändra match ---------- */
 let editingMatch = null;
 let matchPicked = [];
+let matchType = 'serie';
+
+function setMatchType(type) {
+  matchType = type;
+  $('#mType').innerHTML = Core.MATCH_TYPES.map((t) => '<button type="button" data-type="' + t + '" aria-pressed="' + (t === type) + '">' +
+    Core.MATCH_TYPE_LABELS[t] + '</button>').join('');
+}
+$('#mType').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setMatchType(b.dataset.type);
+});
 
 /* Arkiverade spelare visas bara om de redan är med i matchen. */
 function matchCandidates() {
@@ -1098,6 +1117,7 @@ function openMatch(m) {
   $('#matchTitle').textContent = m ? 'Ändra match' : 'Ny match';
   $('#mSave').textContent = m ? 'Spara' : 'Starta match';
   $('#mDelete').hidden = !m;
+  setMatchType(m ? m.type : 'serie');
   $('#mOpponent').value = m ? m.opponent : '';
   $('#mDate').value = m ? m.date : Core.todayISO();
   $('#mError').textContent = '';
@@ -1132,7 +1152,7 @@ $('#mDelete').addEventListener('click', () => {
 });
 $('#formMatch').addEventListener('submit', (e) => {
   e.preventDefault();
-  const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, rosterIds: matchPicked };
+  const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, type: matchType, rosterIds: matchPicked };
   try {
     if (editingMatch) Core.updateMatch(state, editingMatch, fields);
     else Core.createMatch(state, fields);
@@ -1290,17 +1310,24 @@ function seasonPeriods(s) {
       .map((p) => row(Core.PERIOD_SHORT[p], s.perPeriod[p])).join('') + row('Totalt', s) + '</tbody></table>';
 }
 
-/* Alla avslutade matcher räknas som en säsong. */
+/* Alla avslutade matcher av de valda typerna räknas som en säsong. */
 function renderSeason() {
   const r = reportMatch();
   if (r) return renderReport(r);
-  const s = Core.seasonSummary(state, { finishedOnly: true });
+  const s = Core.selectedSeason(state);
+  const picked = state.settings.seasonTypes;
+  const filter = '<section><div class="sec-head"><h2>Räkna med</h2><span class="count">Tryck för att slå av eller på</span></div><div class="seg">' +
+    Core.MATCH_TYPES.map((t) => '<button data-match="seasontype" data-value="' + t + '" aria-pressed="' + picked.includes(t) + '">' +
+      (picked.includes(t) ? '✓ ' : '') + Core.MATCH_TYPE_LABELS[t] + '</button>').join('') + '</div></section>';
   const note = Core.activeMatch(state) ? '<p class="hint">Den pågående matchen räknas med när den är avslutad.</p>' : '';
+  if (!s.matches.length && state.matches.some((m) => m.finished)) {
+    return filter + '<section><div class="card"><div class="empty-msg">Inga avslutade matcher av den valda typen.</div></div>' + note + '</section>';
+  }
   if (!s.matches.length) {
     return '<section><div class="card"><div class="empty-msg">Här visas säsongens statistik när första matchen är avslutad.</div></div>' + note + '</section>';
   }
   const box = (n, label) => '<div><b>' + n + '</b><span>' + label + '</span></div>';
-  return '<section><div class="sec-head"><h2>Laget</h2></div><div class="card"><div class="record">' +
+  return filter + '<section><div class="sec-head"><h2>Laget</h2></div><div class="card"><div class="record">' +
       box(s.matches.length, s.matches.length === 1 ? 'Match' : 'Matcher') + box(s.wins, s.wins === 1 ? 'Vinst' : 'Vinster') +
       box(s.draws, s.draws === 1 ? 'Oavgjord' : 'Oavgjorda') + box(s.losses, s.losses === 1 ? 'Förlust' : 'Förluster') + '</div></div>' + note + '</section>' +
     '<section><div class="sec-head"><h2>Mål och skott</h2></div><div class="card">' + seasonTotals(s) + '</div></section>' +
@@ -1313,7 +1340,7 @@ function renderSeason() {
     s.matches.reverse().map((x) => {
       const diff = x.goalsFor - x.goalsAgainst;
       return '<button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-        '</span><div class="sub">' + esc(x.date) + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+        '</span><div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
         ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst +
         '</div></span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
         '</span><span class="chev">›</span></button>';
