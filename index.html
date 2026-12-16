@@ -264,6 +264,15 @@
   .backup .title{font-weight:600}
   .backup .btn{padding:12px 8px}
 
+  .help details{border-top:1px solid var(--line)}
+  .help details:first-child{border-top:0}
+  .help summary{padding:14px 0;font-weight:600;cursor:pointer}
+  .help details[open] summary{color:var(--accent)}
+  .help ol,.help ul{margin:0 0 12px;padding-left:22px}
+  .help li{margin-bottom:8px}
+  .help p{margin:0 0 12px}
+  .help h4{margin:4px 0 6px;font-size:15px}
+
   /* Av/på-reglage */
   .switch-row{display:flex;align-items:center;gap:14px;padding:10px 0;cursor:pointer}
   .switch-row .main{flex:1}
@@ -321,7 +330,7 @@
 <!-- Inställningar -->
 <dialog id="dlgSettings">
   <div class="sheet">
-    <div class="sheet-head"><h3>Inställningar</h3></div>
+    <div class="sheet-head"><h3>Inställningar</h3><button type="button" class="btn link" id="btnHelp">❓ Hjälp</button></div>
     <div class="sheet-body">
       <label class="field"><span>Lagets namn (valfritt)</span>
         <input type="text" id="setTeam" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
@@ -345,6 +354,103 @@
       </div>
     </div>
     <div class="sheet-foot"><button type="button" class="btn primary" id="btnSettingsClose" autofocus>Klar</button></div>
+  </div>
+</dialog>
+
+<!-- Hjälp. Uppdatera texten när appen ändras. -->
+<dialog id="dlgHelp">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Hjälp</h3></div>
+    <div class="sheet-body help">
+      <details><summary>Under match</summary>
+        <ol>
+          <li>Tryck på <b>Match → + Ny match</b>. Skriv motståndare, välj matchtyp och vilka som spelar.</li>
+          <li><b>Skott:</b> tryck på <b>På mål</b> eller <b>Miss</b> för rätt lag. Vi är blå, motståndaren är röd.</li>
+          <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj Lika, PP eller BP, och vid Lika vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
+          <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
+          <li><b>Byt period</b> med P1, P2, P3 och FL (förlängning) när en ny period börjar. Det är lätt att glömma!</li>
+          <li><b>Tryckte du fel?</b> <b>Ångra</b> tar bort det senaste. Du kan trycka flera gånger.</li>
+          <li>Tryck på <b>Avsluta match</b> när matchen är slut.</li>
+        </ol>
+        <p>Ett mål räknas automatiskt som ett skott på mål. Registrera alltså inte skottet också.</p>
+      </details>
+      <details><summary>Vad räknas som vad?</summary>
+        <ul>
+          <li><b>På mål:</b> skott som målvakten räddar, eller som går i mål.</li>
+          <li><b>Miss:</b> skott som går utanför eller över, eller som täcks av en utespelare.</li>
+          <li><b>Lika:</b> inget lag har färre spelare på grund av utvisning. Det gäller även med tom kasse och vid 4 mot 4 eller 3 mot 3.</li>
+          <li><b>PP</b> (powerplay): vi är fler på grund av utvisning.</li>
+          <li><b>BP</b> (boxplay): vi är färre på grund av utvisning.</li>
+        </ul>
+        <p>PP och BP ses alltid från vårt lag. Gör motståndaren mål när vi är utvisade är det alltså BP.</p>
+        <h4>Plus/minus</h4>
+        <p>Utespelarna som är inne får plus när vi gör mål och minus när vi släpper in mål, men bara i Lika. Mål i PP och BP räknas i resultatet men ger inget plus/minus. Målvakter ingår aldrig.</p>
+      </details>
+      <details><summary>I pausen och efter matchen</summary>
+        <ul>
+          <li><b>📊 Pausvy</b> i matchvyn visar skott, mål och plus/minus hittills. Tryck på <b>‹ Till matchen</b> för att gå tillbaka.</li>
+          <li>Efter matchen visas samma sida. Du hittar den sedan genom att trycka på matchen under Match eller Säsong.</li>
+          <li><b>Rätta ett mål:</b> tryck på målet i listan. Du kan ändra lag, period, spelform och spelare, eller ta bort det.</li>
+          <li><b>Ett mål saknas:</b> tryck på <b>+ Lägg till mål som saknas</b>.</li>
+          <li><b>Fel antal skott:</b> tryck på <b>Rätta skott</b> och använd − och + för rätt period.</li>
+          <li><b>Avslutade du för tidigt?</b> Tryck på <b>Fortsätt matchen</b> längst ner.</li>
+          <li><b>Fel lagnamn, datum, matchtyp eller trupp:</b> tryck på <b>Ändra match</b>.</li>
+        </ul>
+      </details>
+      <details><summary>Två telefoner: skicka trupp och match</summary>
+        <p>Allt sparas i den telefon som används. När någon annan registrerar matchen skickar ni filer mellan telefonerna.</p>
+        <h4>Före första matchen: skicka truppen</h4>
+        <ol>
+          <li>Den som har truppen trycker på <b>⚙️ → Skicka kopia</b> och mejlar filen.</li>
+          <li>Den andra sparar filen i telefonen, öppnar appen och trycker på <b>⚙️ → Återställ från kopia</b>.</li>
+        </ol>
+        <p><b>Obs!</b> En återställning ersätter allt i telefonen.</p>
+        <h4>Efter varje match: skicka matchen</h4>
+        <ol>
+          <li>Avsluta matchen och tryck på <b>Skicka matchfil</b> längst ner i matchrapporten.</li>
+          <li>Mottagaren sparar filen och trycker på <b>Match → Läs in match från fil</b>.</li>
+        </ol>
+        <p>Matchen läggs till, och mottagarens andra matcher påverkas inte. Har ni rättat något går det bra att skicka samma match igen, då ersätts den gamla.</p>
+        <h4>Hitta filen</h4>
+        <ul>
+          <li><b>Android:</b> ladda ner filen från mejlet. I filväljaren ligger den oftast under Senaste eller Nedladdningar.</li>
+          <li><b>iPhone:</b> öppna filen i mejlet, tryck på dela-ikonen och <b>Spara i Filer</b>. Leta sedan upp den på samma ställe.</li>
+          <li>Filen måste öppnas inifrån appen. Trycker man på den i mejlet visas bara obegriplig text.</li>
+        </ul>
+        <h4>När truppen har ändrats</h4>
+        <p>Läs först in alla matcher från den andra telefonen. Skicka sedan en ny kopia dit.</p>
+      </details>
+      <details><summary>Kom igång</summary>
+        <h4>Lägg till appen på hemskärmen</h4>
+        <ul>
+          <li><b>Android:</b> öppna länken i Chrome och tryck på <b>⋮ → Lägg till på startskärmen → Installera och skapa genväg</b>.</li>
+          <li><b>iPhone:</b> öppna länken i Safari och tryck på <b>Dela → Lägg till på hemskärmen</b>. Gör det innan du lägger in något, för appen på hemskärmen delar inte data med Safari.</li>
+        </ul>
+        <p>Sedan fungerar appen även utan internet.</p>
+        <h4>Trupp och femmor</h4>
+        <ul>
+          <li>Lägg till spelare under <b>Trupp</b>. Markera målvakterna som Målvakt.</li>
+          <li>Lägg in femmorna, så går det snabbare att välja vilka som var inne vid ett mål. En spelare kan bara vara med i en femma.</li>
+          <li>En match kan ha högst 20 spelare, målvakter inräknade.</li>
+        </ul>
+      </details>
+      <details><summary>Säsongen</summary>
+        <ul>
+          <li>Bara avslutade matcher räknas. Välj överst om serie, cup och träningsmatcher ska räknas med.</li>
+          <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Den gäller laget, inte en viss målvakt.</li>
+          <li><b>Effektivitet:</b> andel av våra skott på mål som blev mål.</li>
+          <li><b>Dela säsongen</b> skickar en sammanfattning som text. <b>Excel-fil</b> ger en fil med alla spelare och matcher.</li>
+        </ul>
+      </details>
+      <details><summary>Säkerhetskopia och uppdateringar</summary>
+        <ul>
+          <li>Gör en kopia efter varje match med <b>⚙️ → Skicka kopia</b>. Försvinner telefonen är kopian det enda som finns kvar.</li>
+          <li>Rensa inte webbplatsdata i webbläsaren, då försvinner trupp och matcher.</li>
+          <li>När knappen <b>Uppdatera</b> syns högst upp finns en ny version. Tryck på den när det passar, gärna före matchen. Matcher och trupp påverkas inte.</li>
+        </ul>
+      </details>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn primary" id="btnHelpClose" autofocus>Stäng</button></div>
   </div>
 </dialog>
 
@@ -488,6 +594,12 @@ $('#setNick').addEventListener('change', (e) => {
   state.settings.showNicknames = e.target.checked;
   persist(); render();
 });
+$('#btnHelp').addEventListener('click', () => {
+  $('#dlgSettings').close();
+  document.querySelectorAll('#dlgHelp details').forEach((d) => { d.open = false; });
+  $('#dlgHelp').showModal();
+});
+$('#btnHelpClose').addEventListener('click', () => $('#dlgHelp').close());
 $('#btnSettingsClose').addEventListener('click', () => $('#dlgSettings').close());
 
 /* ================= Dela och säkerhetskopiera ================= */
