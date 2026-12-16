@@ -213,6 +213,8 @@
   .pm.totals th{overflow-wrap:anywhere}
   .pm.totals td{font-weight:700} .pm.totals .for{color:var(--accent)} .pm.totals .against{color:#b3261e}
   .record{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;padding:12px 4px}
+  .record.two{grid-template-columns:1fr 1fr}
+  .record.two span{display:block}
   .record b{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
   .record span{color:var(--muted);font-size:13px}
   .pos{color:var(--good)} .neg{color:var(--danger)}
@@ -1120,16 +1122,19 @@ function teamTable(opponent, rows) {
     rows.map(([label, a, b]) => '<tr><th scope="row">' + label + '</th><td class="for">' + a + '</td><td class="against">' + b + '</td></tr>').join('') + '</tbody></table>';
 }
 
-/* Räddningar, effektivitet och mål per spelform. Samma i matchrapporten och säsongsvyn. */
+/* Räddningar, effektivitet och mål per spelform. Samma i matchrapporten och säsongsvyn.
+ * Procenttalen visas bara för oss: motståndarens är våra baklänges (deras effektivitet = 100 − vår räddningsprocent). */
 function extraSection(opponent, v) {
   const g = v.strengthGoals;
-  return '<section><div class="sec-head"><h2>Effektivitet och spelform</h2></div><div class="card">' + teamTable(opponent, [
-    ['Räddnings-%', percent(Core.savePercent(v.goalsAgainst, v.onTargetAgainst)), percent(Core.savePercent(v.goalsFor, v.onTargetFor))],
-    ['Effektivitet', percent(Core.scoringPercent(v.goalsFor, v.onTargetFor)), percent(Core.scoringPercent(v.goalsAgainst, v.onTargetAgainst))],
-    ['Mål i lika', g.lika.for, g.lika.against],
-    ['Mål i vårt PP', g.pp.for, g.pp.against],
-    ['Mål i vårt BP', g.bp.for, g.bp.against],
-  ]) + '</div><p class="hint">Effektivitet = andel av skotten på mål som blev mål.</p></section>';
+  const box = (x, label, sub) => '<div><b>' + percent(x) + '</b>' + label + '<span>' + sub + '</span></div>';
+  return '<section><div class="sec-head"><h2>Räddningar och avslut</h2></div><div class="card"><div class="record two">' +
+    box(Core.savePercent(v.goalsAgainst, v.onTargetAgainst), 'Räddningsprocent', 'räddade skott på mål') +
+    box(Core.scoringPercent(v.goalsFor, v.onTargetFor), 'Effektivitet', 'mål per skott på mål') + '</div></div></section>' +
+    '<section><div class="sec-head"><h2>Mål per spelform</h2></div><div class="card">' + teamTable(opponent, [
+      ['Lika', g.lika.for, g.lika.against],
+      ['Vårt PP', g.pp.for, g.pp.against],
+      ['Vårt BP', g.bp.for, g.bp.against],
+    ]) + '</div></section>';
 }
 
 /* Säsongens mål och skott per period. Förlängning visas bara om något har hänt där. */
