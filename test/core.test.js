@@ -501,6 +501,26 @@ test('dela: text för match och säsong, Excel-fil med semikolon', () => {
   assert.ok(csv.includes(m.date + ';"A; ""B""";1;1;1;1;0;0;1;1\r\n'));
 });
 
+test('mål utan spelare: räknas som mål, ger plus/minus först när det är ifyllt', () => {
+  const { s, m, L1 } = setup();
+  const g = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: null });
+  assert.equal('onIce' in g, false);
+  assert.equal(Core.matchSummary(s, m).goalsFor.total, 1);
+  assert.equal(Core.matchSummary(s, m).plusMinus[L1[0]].net, 0);
+  assert.deepEqual(Core.goalsMissingPlayers(m), [g]);
+  assert.equal(Core.seasonSummary(s).missingPlayers, 1);
+  assert.ok(Core.matchText(s, m).includes('spelare saknas'));
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+  assert.throws(() => Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: [] }));
+  Core.updateEvent(s, m, g.id, { team: 'against', onIce: null });
+  assert.equal(Core.goalsMissingPlayers(m).length, 1);
+  Core.updateEvent(s, m, g.id, { onIce: L1 });
+  assert.equal(Core.goalsMissingPlayers(m).length, 0);
+  assert.equal(Core.matchSummary(s, m).plusMinus[L1[0]].net, -1);
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  assert.equal(Core.goalsMissingPlayers(m).length, 0);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html hämtar core.js med rätt version', () => {
   const fs = require('fs'), path = require('path');

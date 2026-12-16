@@ -283,7 +283,7 @@
    *   team:     'for' eller 'against'
    *   onTarget: bara för skott, false = ej på mål (utanför, över eller täckt)
    *   strength: bara för mål, 'lika' | 'pp' | 'bp'
-   *   onIce:    bara för mål i lika numerär, 3–6 utespelare
+   *   onIce:    bara för mål i lika numerär, 3–6 utespelare, eller null = fylls i senare
    * Ett mål räknas automatiskt även som ett skott på mål i beräkningarna. */
   function addEvent(state, match, { type, team, onTarget, strength, onIce, period }) {
     if (type !== 'goal' && type !== 'shot') throw new Error('Okänd händelsetyp.');
@@ -293,7 +293,7 @@
     if (type === 'goal') {
       if (!STRENGTHS.includes(strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
       ev.strength = strength;
-      if (strength === 'lika') {
+      if (strength === 'lika' && onIce !== null) {
         const err = validateOnIce(state, match, onIce);
         if (err) throw new Error(err);
         ev.onIce = Array.from(new Set(onIce));
@@ -301,6 +301,12 @@
     }
     match.events.push(ev);
     return ev;
+  }
+
+  /* Målen i lika numerär där det inte är ifyllt vilka som var inne.
+   * De räknas som mål och skott men ger inget plus/minus förrän spelarna är ifyllda. */
+  function goalsMissingPlayers(match) {
+    return goalList(match).map((g) => g.event).filter((e) => e.strength === 'lika' && !e.onIce);
   }
 
   /* Ångra senaste registrering. Returnerar den borttagna händelsen eller null. */
@@ -348,7 +354,7 @@
     if (!PERIODS.includes(next.period)) throw new Error('Okänd period.');
     if (next.type === 'goal') {
       if (!STRENGTHS.includes(next.strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
-      if (next.strength === 'lika') {
+      if (next.strength === 'lika' && next.onIce !== null) {
         const err = validateOnIce(state, match, next.onIce);
         if (err) throw new Error(err);
         next.onIce = Array.from(new Set(next.onIce));
@@ -458,7 +464,7 @@
     const matches = [];
     let onTargetFor = 0, onTargetAgainst = 0;
     let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
-    let wins = 0, draws = 0, losses = 0;
+    let wins = 0, draws = 0, losses = 0, missingPlayers = 0;
     const strengthGoals = emptyStrengthGoals();
     const perPeriod = {};
     const measures = ['goalsFor', 'goalsAgainst', 'onTargetFor', 'onTargetAgainst', 'shotsFor', 'shotsAgainst'];
@@ -476,6 +482,8 @@
       onTargetAgainst += s.onTargetAgainst.total;
       goalsFor += s.goalsFor.total;
       goalsAgainst += s.goalsAgainst.total;
+      const missing = goalsMissingPlayers(m).length;
+      missingPlayers += missing;
       for (const p of PERIODS) for (const k of measures) perPeriod[p][k] += s[k].perPeriod[p];
       for (const k of STRENGTHS) {
         strengthGoals[k].for += s.strengthGoals[k].for;
@@ -485,7 +493,7 @@
       else if (s.goalsFor.total < s.goalsAgainst.total) losses++;
       else draws++;
       matches.push({
-        id: m.id, date: m.date, opponent: m.opponent,
+        id: m.id, date: m.date, opponent: m.opponent, missingPlayers: missing,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
         shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
         onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total,
@@ -504,7 +512,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, wins, draws, losses, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+    return { players, matches, wins, draws, losses, missingPlayers, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* ---------- Dela ---------- */
@@ -518,6 +526,8 @@
     return sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id])
       .sort((a, b) => plusMinus[b.id].net - plusMinus[a.id].net);
   }
+
+  function missingText(n) { return n ? ' (inte komplett, ' + n + ' mål saknar spelare)' : ''; }
 
   /* Matchen som text för sms, WhatsApp och liknande. */
   function matchText(state, match) {
@@ -541,9 +551,9 @@
     for (const g of goals) {
       const names = all.filter((p) => (g.event.onIce || []).includes(p.id)).map((p) => playerLabel(state, p));
       out.push(g.goalsFor + '–' + g.goalsAgainst + ' ' + (g.event.team === 'for' ? 'Vi' : match.opponent) + ' (' + PERIOD_SHORT[g.event.period] + ', ' +
-        STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : ''));
+        STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : g.event.strength === 'lika' ? ', spelare saknas' : ''));
     }
-    out.push('', 'Plus/minus');
+    out.push('', 'Plus/minus' + missingText(goalsMissingPlayers(match).length));
     for (const p of plusMinusOrder(state, s.plusMinus)) {
       const x = s.plusMinus[p.id];
       out.push(playerLabel(state, p) + ': ' + netText(x.net) + ' (' + x.plus + ' plus, ' + x.minus + ' minus)');
@@ -560,7 +570,7 @@
       'Mål ' + s.goalsFor + '–' + s.goalsAgainst + ', på mål ' + s.onTargetFor + '–' + s.onTargetAgainst + ', alla skott ' + s.shotsFor + '–' + s.shotsAgainst,
       'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst, s.onTargetAgainst)),
       'Vår effektivitet: ' + percentText(scoringPercent(s.goalsFor, s.onTargetFor)),
-      '', 'Plus/minus',
+      '', 'Plus/minus' + missingText(s.missingPlayers),
     ];
     for (const p of plusMinusOrder(state, s.players)) {
       const x = s.players[p.id];
@@ -674,7 +684,7 @@
     defaultSettings, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
-    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, updateEvent, suggestOnIce,
+    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, plusMinusOrder,
     matchText, seasonText, seasonCsv, createBackup, readBackup,
     normalize, load, save,

@@ -16,7 +16,6 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 
 **Viktigast, gärna före första riktiga matchen**
 
-- **Spara mål och fyll i spelarna senare.** I dag krävs minst tre valda spelare för att spara ett mål i lika numerär. Målet ska kunna sparas direkt och markeras som "spelare saknas" i pausvyn och matchrapporten.
 - **Matchtyp:** serie, cup eller träning, så att träningsmatcher kan räknas bort från säsongen.
 
 **Kan vänta**

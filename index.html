@@ -164,6 +164,10 @@
   .big.goal.for{background:#0f4fb8} .big.goal.against{background:#861a14}
   .big:active{filter:brightness(.8)}
   .big .cnt{font-size:42px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .missing{
+    display:block;width:100%;border:1px solid #f0c48a;background:#fff4e5;color:#8a4f00;border-radius:10px;
+    padding:10px 14px;min-height:44px;font-weight:600;text-align:left;margin-bottom:10px;
+  }
   .team{text-align:center;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:-4px}
   .team.for{color:var(--accent)} .team.against{color:#b3261e}
 
@@ -388,6 +392,7 @@
     <div class="sheet-foot">
       <button type="button" class="btn danger" id="gDelete">Ta bort</button>
       <button type="button" class="btn" id="gCancel">Avbryt</button>
+      <button type="button" class="btn" id="gLater">Fyll i senare</button>
       <button type="submit" class="btn primary">Spara mål</button>
     </div>
   </form>
@@ -408,7 +413,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=7e67877c"></script>
+<script src="core.js?v=d3a0fc32"></script>
 <script>
 'use strict';
 
@@ -864,6 +869,12 @@ window.addEventListener('popstate', () => {
   window.scrollTo(0, 0);
 });
 
+/* Påminnelse som öppnar första målet utan spelare. Tom när inget saknas. */
+function missingButton(m) {
+  const n = Core.goalsMissingPlayers(m).length;
+  return n ? '<button class="missing" data-match="fill">⚠️ ' + n + ' mål saknar spelare. Fyll i ›</button>' : '';
+}
+
 function renderReport(m) {
   const s = Core.matchSummary(state, m);
   return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (tab === 'sasong' ? 'Säsong' : m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
@@ -876,7 +887,7 @@ function renderReport(m) {
     extraSection(m.opponent, { goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
       onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total, strengthGoals: s.strengthGoals }) +
     '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
-    '<div class="card">' + goalRows(m) + '</div>' +
+    missingButton(m) + '<div class="card">' + goalRows(m) + '</div>' +
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
     '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' +
@@ -912,7 +923,7 @@ function goalRows(m) {
     const names = players.filter((p) => (e.onIce || []).includes(p.id)).map(playerLabel);
     return '<button class="row" data-match="editgoal" data-value="' + esc(e.id) + '"><span class="goal-score ' + e.team + '">' + goalsFor + '–' + goalsAgainst +
       '</span><span class="main"><span class="title">' + esc(teamName(m, e.team)) + '</span><div class="sub">' + Core.PERIOD_SHORT[e.period] + ' · ' +
-      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : '') + '</div></span><span class="chev">›</span></button>';
+      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : e.strength === 'lika' ? '<span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button>';
   }).join('');
 }
 
@@ -977,7 +988,7 @@ function renderMatchList() {
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
     h += '<div class="match-row"><button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      '</span><div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + esc(x.date) + ' · Skott på mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
       ' (totalt ' + x.shotsFor + '–' + x.shotsAgainst + ')</div></span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
       '<button class="trash" data-match="delete" data-value="' + esc(x.id) + '" aria-label="Ta bort matchen mot ' + esc(x.opponent) + '">🗑️</button></div>';
@@ -1010,6 +1021,8 @@ function renderLive(m) {
       '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
     '<div class="live-grid"><div class="team for">Vi</div><div class="team against">' + esc(m.opponent) + '</div>' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
     '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + esc(eventLabel(m, last)) : '') + '</button>' +
+    /* Under knapparna, så att de inte flyttar sig mitt i matchen. */
+    (missingButton(m) && '<div style="margin-top:10px">' + missingButton(m) + '</div>') +
     '<div class="btn-pair"><button class="btn block" data-match="report">📊 Pausvy</button>' +
     '<button class="btn block" data-match="finish">Avsluta match</button></div>';
 }
@@ -1038,6 +1051,7 @@ function matchAction(act, value) {
   if (act === 'csv') return shareSeasonCsv();
   if (act === 'shots') return openShots(m);
   if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
+  if (act === 'fill') return openGoal(m, null, { event: Core.goalsMissingPlayers(m)[0] });
   if (act === 'editgoal') return openGoal(m, null, { event: m.events.find((e) => e.id === value) });
   if (act === 'reopen') {
     if (!confirm('Fortsätta matchen mot ' + m.opponent + '? Den öppnas i matchvyn igen.')) return;
@@ -1056,7 +1070,8 @@ function matchAction(act, value) {
     if (last.type === 'goal' && !confirm('Ångra ' + eventLabel(m, last) + '?')) return;
     Core.undoLast(m);
   } else if (act === 'finish') {
-    if (!confirm('Avsluta matchen? Du kan öppna den igen efteråt.')) return;
+    const n = Core.goalsMissingPlayers(m).length;
+    if (!confirm('Avsluta matchen? ' + (n ? n + ' mål saknar spelare, det kan du fylla i efteråt.' : 'Du kan öppna den igen efteråt.'))) return;
     m.finished = true;
     persist();
     return openReport(m.id);
@@ -1140,7 +1155,8 @@ function openGoal(match, team, { event, fix } = {}) {
   goal = event
     ? { match, event, fix: true, team: event.team, period: event.period, strength: event.strength, onIce }
     : { match, event: null, fix: !!fix, team, period: match.period, strength: 'lika', onIce };
-  $('#gTitle').textContent = event ? 'Ändra mål' : fix ? 'Lägg till mål' : 'Mål för ' + (team === 'for' ? 'oss' : match.opponent);
+  const at = event && Core.goalList(match).find((g) => g.event === event);
+  $('#gTitle').textContent = event ? 'Ändra mål (' + at.goalsFor + '–' + at.goalsAgainst + ')' : fix ? 'Lägg till mål' : 'Mål för ' + (team === 'for' ? 'oss' : match.opponent);
   $('#gFix').hidden = !goal.fix;
   $('#gDelete').hidden = !event;
   renderGoal();
@@ -1157,6 +1173,8 @@ function renderGoal() {
   }
   document.querySelectorAll('#gStrength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.strength === goal.strength)));
   $('#gError').textContent = '';
+  /* Ett mål som redan har spelare kan inte tömmas av misstag. */
+  $('#gLater').hidden = !even || !!(goal.event && goal.event.onIce);
   $('#gCount').textContent = even ? goal.onIce.length + ' inne' : '';
   if (!even) {
     $('#gPick').innerHTML = '<p class="hint">Målet räknas, men påverkar inte plus/minus. Inga spelare behöver väljas.</p>';
@@ -1206,20 +1224,25 @@ $('#gPick').addEventListener('click', (e) => {
   renderGoal();
 });
 $('#gCancel').addEventListener('click', () => $('#dlgGoal').close());
+$('#gLater').addEventListener('click', () => saveGoal(null));
 $('#formGoal').addEventListener('submit', (e) => {
   e.preventDefault();
+  saveGoal(goal.onIce);
+});
+/* onIce = null sparar målet utan spelare, så att de kan fyllas i senare. */
+function saveGoal(onIce) {
   try {
-    const fields = { team: goal.team, period: goal.period, strength: goal.strength, onIce: goal.onIce };
+    const fields = { team: goal.team, period: goal.period, strength: goal.strength, onIce };
     const ev = goal.event
       ? Core.updateEvent(state, goal.match, goal.event.id, fields)
       : Core.addEvent(state, goal.match, Object.assign({ type: 'goal' }, fields));
     persist(); render();
     $('#dlgGoal').close();
-    toast('Sparat: ' + eventLabel(goal.match, ev));
+    toast('Sparat: ' + eventLabel(goal.match, ev) + (onIce ? '' : '. Spelarna fylls i senare.'));
   } catch (err) {
     $('#gError').textContent = err.message;
   }
-});
+}
 
 /* ================= Säsong ================= */
 /* Samma mått som i matchtabellen, men ett per rad: säsongens summor är för breda för fem kolumner. */
@@ -1284,12 +1307,13 @@ function renderSeason() {
     '<section><div class="sec-head"><h2>Per period</h2></div><div class="card">' + seasonPeriods(s) + '</div></section>' +
     extraSection('Motståndarna', s) +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
-    '<div class="card">' + plusMinusTable(s.players, true) + '</div></section>' +
+    '<div class="card">' + plusMinusTable(s.players, true) + '</div>' +
+    (s.missingPlayers ? '<p class="hint">Inte komplett: ' + s.missingPlayers + ' mål saknar spelare. Öppna matchen för att fylla i.</p>' : '') + '</section>' +
     '<section><div class="sec-head"><h2>Matcher</h2><span class="count">Senaste först</span></div><div class="card">' +
     s.matches.reverse().map((x) => {
       const diff = x.goalsFor - x.goalsAgainst;
       return '<button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-        '</span><div class="sub">' + esc(x.date) + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
+        '</span><div class="sub">' + esc(x.date) + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
         ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst +
         '</div></span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
         '</span><span class="chev">›</span></button>';
