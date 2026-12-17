@@ -180,6 +180,7 @@
     display:block;width:100%;border:1px solid #f0c48a;background:#fff4e5;color:#8a4f00;border-radius:10px;
     padding:10px 14px;min-height:44px;font-weight:600;text-align:left;margin-bottom:10px;
   }
+  .big.solo{min-height:190px;font-size:26px}
   .team{text-align:center;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:-4px}
   .team.for{color:var(--accent)} .team.against{color:#b3261e}
 
@@ -372,6 +373,7 @@
       <details><summary>Under match</summary>
         <ol>
           <li>Tryck på <b>Match → + Ny match</b>. Skriv motståndare, välj matchtyp och vilka som spelar.</li>
+          <li><b>Hinner du inte allt?</b> Välj under <b>Vad ska föras?</b> om du bara för plus/minus eller bara skott. Målen registreras alltid. Du kan byta mitt i matchen med <b>Ändra</b>.</li>
           <li><b>Skott:</b> tryck på <b>På mål</b> eller <b>Miss</b> för rätt lag. Vi är blå, motståndaren är röd.</li>
           <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj Lika, PP eller BP, och vid Lika vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
           <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
@@ -444,6 +446,7 @@
       <details><summary>Säsongen</summary>
         <ul>
           <li>Bara avslutade matcher räknas. Välj överst om serie, cup och träningsmatcher ska räknas med.</li>
+          <li>Matcher där skotten inte fördes räknas inte med i skottstatistiken, och matcher utan plus/minus räknas inte med där. Resultatet räknas alltid.</li>
           <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Den gäller laget, inte en viss målvakt.</li>
           <li><b>Effektivitet:</b> andel av våra skott på mål som blev mål.</li>
           <li><b>Dela säsongen</b> skickar en sammanfattning som text. <b>Excel-fil</b> ger en fil med alla spelare och matcher.</li>
@@ -485,6 +488,9 @@
         <input type="text" id="mOpponent" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
       <label class="field"><span>Datum</span><input type="date" id="mDate"></label>
       <div class="seg" id="mType"></div>
+      <p class="hint" style="margin-top:12px">Vad ska föras? Målen registreras alltid.</p>
+      <div class="seg" id="mTrack"></div>
+      <p class="hint" id="mTrackHint"></p>
       <div class="sec-head"><span class="hint">Vilka spelar i dag?</span>
         <button type="button" class="btn link" id="mAll"></button></div>
       <div class="pick-grid" id="mPick"></div>
@@ -541,7 +547,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=d3af0d4e"></script>
+<script src="core.js?v=e1e1f947"></script>
 <script>
 'use strict';
 
@@ -1060,16 +1066,16 @@ function renderReport(m) {
     (m.finished ? '<button class="btn link" data-match="edit">Ändra match</button>' : '') + '</div>' +
     '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
-    '<div class="report-date">' + esc(m.date) + ' · ' + Core.MATCH_TYPE_LABELS[m.type] + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
+    '<div class="report-date">' + esc(m.date) + ' · ' + Core.MATCH_TYPE_LABELS[m.type] + (m.track === 'allt' ? '' : ' · Bara ' + Core.TRACK_LABELS[m.track].toLowerCase()) + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
     '<section><div class="card">' + statsTable(m, s) + '</div>' +
-    '<button class="btn block" data-match="shots">Rätta skott</button></section>' +
-    extraSection(m.opponent, { goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
+    (Core.tracksShots(m) ? '<button class="btn block" data-match="shots">Rätta skott</button>' : '') + '</section>' +
+    extraSection(m.opponent, { shotMatches: Core.tracksShots(m) ? 1 : 0, shotGoalsFor: s.goalsFor.total, shotGoalsAgainst: s.goalsAgainst.total,
       onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total, strengthGoals: s.strengthGoals }) +
     '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
     missingButton(m) + '<div class="card">' + goalRows(m) + '</div>' +
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
-    '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
-    '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' +
+    (Core.tracksPlayers(m) ? '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
+      '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' : '') +
     (m.finished
       ? '<div class="btn-pair"><button class="btn primary block" data-match="share">Dela som text</button>' +
         '<button class="btn block" data-match="sendfile">Skicka matchfil</button></div>' +
@@ -1084,17 +1090,18 @@ function statsTable(m, s) {
   const started = (p) => m.finished || p <= m.period || m.events.some((e) => e.period === p);
   const pair = (a, b) => '<td><span class="for">' + a + '</span><i>–</i><span class="against">' + b + '</span></td>';
   const pct = (on, all) => { const x = Core.onTargetPercent(on, all); return x === null ? '·' : x; };
+  const shots = Core.tracksShots(m);
   const row = (label, get) => {
     const onF = get(s.onTargetFor), onA = get(s.onTargetAgainst), allF = get(s.shotsFor), allA = get(s.shotsAgainst);
-    return '<tr><th scope="row">' + label + '</th>' + pair(get(s.goalsFor), get(s.goalsAgainst)) + pair(onF, onA) +
+    return '<tr><th scope="row">' + label + '</th>' + pair(get(s.goalsFor), get(s.goalsAgainst)) + (shots ? pair(onF, onA) +
       pair(allF - onF, allA - onA) + pair(allF, allA) +
-      (allF || allA ? pair(pct(onF, allF), pct(onA, allA)) : '<td><i>–</i></td>') + '</tr>';
+      (allF || allA ? pair(pct(onF, allF), pct(onA, allA)) : '<td><i>–</i></td>') : '') + '</tr>';
   };
   return '<div class="stats-teams"><span class="for">Vi</span>–<span class="against">' + esc(m.opponent) + '</span></div>' +
-    '<table class="stats"><thead><tr><th></th>' + ['Mål', 'På mål', 'Miss', 'Alla', '% på mål'].map((t) => '<th scope="col">' + t + '</th>').join('') +
+    '<table class="stats"><thead><tr><th></th>' + (shots ? ['Mål', 'På mål', 'Miss', 'Alla', '% på mål'] : ['Mål']).map((t) => '<th scope="col">' + t + '</th>').join('') +
     '</tr></thead><tbody>' +
     s.periods.map((p) => started(p) ? row(Core.PERIOD_SHORT[p], (c) => c.perPeriod[p])
-      : '<tr><th scope="row">' + Core.PERIOD_SHORT[p] + '</th>' + '<td><i>–</i></td>'.repeat(5) + '</tr>').join('') +
+      : '<tr><th scope="row">' + Core.PERIOD_SHORT[p] + '</th>' + '<td><i>–</i></td>'.repeat(shots ? 5 : 1) + '</tr>').join('') +
     row('Totalt', (c) => c.total) + '</tbody></table>';
 }
 
@@ -1103,10 +1110,11 @@ function goalRows(m) {
   if (!goals.length) return '<div class="empty-msg">Inga mål än.</div>';
   const players = Core.sortedPlayers(state, { includeArchived: true });
   return goals.map(({ event: e, goalsFor, goalsAgainst }) => {
-    const names = players.filter((p) => (e.onIce || []).includes(p.id)).map(playerLabel);
+    const tracked = Core.tracksPlayers(m);
+    const names = players.filter((p) => tracked && (e.onIce || []).includes(p.id)).map(playerLabel);
     return '<button class="row" data-match="editgoal" data-value="' + esc(e.id) + '"><span class="goal-score ' + e.team + '">' + goalsFor + '–' + goalsAgainst +
       '</span><span class="main"><span class="title">' + esc(teamName(m, e.team)) + '</span><div class="sub">' + Core.PERIOD_SHORT[e.period] + ' · ' +
-      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : e.strength === 'lika' ? '<span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button>';
+      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : e.strength === 'lika' && tracked ? '<span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button>';
   }).join('');
 }
 
@@ -1172,12 +1180,15 @@ function renderMatchList() {
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
     h += '<div class="match-row"><button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
-      ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst + '</div></span>' +
+      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + '</div>' + shotsLine(x) + '</span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
       '<button class="trash" data-match="delete" data-value="' + esc(x.id) + '" aria-label="Ta bort matchen mot ' + esc(x.opponent) + '">🗑️</button></div>';
   }
   return h + '</div></section>';
+}
+
+function shotsLine(x) {
+  return '<div class="sub">' + (x.tracksShots ? 'På mål ' + x.onTargetFor + '–' + x.onTargetAgainst + ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst : 'Skott fördes inte') + '</div>';
 }
 
 /* "12 av 20 på mål (60 %)" */
@@ -1187,23 +1198,24 @@ function shotText(onTarget, total) {
 
 function renderLive(m) {
   const s = Core.matchSummary(state, m);
-  const last = m.events[m.events.length - 1];
+  const shots = Core.tracksShots(m);
+  const last = Core.lastEvent(m);
   /* kind: 'goal', 'on' (skott på mål) eller 'off' (skott ej på mål). Antalet gäller vald period. */
   const big = (kind, team) => {
     const on = (team === 'for' ? s.onTargetFor : s.onTargetAgainst).perPeriod[m.period];
     const all = (team === 'for' ? s.shotsFor : s.shotsAgainst).perPeriod[m.period];
     const count = kind === 'on' ? on : all - on;
     const label = KIND_LABELS[kind] + ', ' + teamName(m, team) + (kind === 'goal' ? '' : ': ' + count);
-    return '<button class="big ' + kind + ' ' + team + '" data-match="' + kind + '" data-value="' + team + '" aria-label="' + esc(label) + '">' +
+    return '<button class="big ' + kind + ' ' + team + (shots ? '' : ' solo') + '" data-match="' + kind + '" data-value="' + team + '" aria-label="' + esc(label) + '">' +
       (kind === 'goal' ? '' : '<span class="cnt">' + count + '</span>') + '<span>' + KIND_LABELS[kind] + '</span></button>';
   };
   return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><button class="btn link" data-match="edit">Ändra</button></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
-    '<div class="shots-total"><span>' + shotText(s.onTargetFor.total, s.shotsFor.total) + '</span><span>' +
-      shotText(s.onTargetAgainst.total, s.shotsAgainst.total) + '</span></div>' +
+    (shots ? '<div class="shots-total"><span>' + shotText(s.onTargetFor.total, s.shotsFor.total) + '</span><span>' +
+      shotText(s.onTargetAgainst.total, s.shotsAgainst.total) + '</span></div>' : '<div class="report-date">Skott förs inte i den här matchen</div>') +
     '<div class="seg period">' + Core.PERIODS.map((p) => '<button data-match="period" data-value="' + p + '" aria-label="' + Core.PERIOD_LABELS[p] +
       '" aria-pressed="' + (p === m.period) + '">' + Core.PERIOD_SHORT[p] + '</button>').join('') + '</div>' +
-    '<div class="live-grid"><div class="team for">Vi</div><div class="team against">' + esc(m.opponent) + '</div>' + ['goal', 'on', 'off'].map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
+    '<div class="live-grid"><div class="team for">Vi</div><div class="team against">' + esc(m.opponent) + '</div>' + (shots ? ['goal', 'on', 'off'] : ['goal']).map((k) => big(k, 'for') + big(k, 'against')).join('') + '</div>' +
     '<button class="btn block" data-match="undo"' + (last ? '' : ' disabled') + '>↩ Ångra' + (last ? ': ' + esc(eventLabel(m, last)) : '') + '</button>' +
     /* Under knapparna, så att de inte flyttar sig mitt i matchen. */
     (missingButton(m) && '<div style="margin-top:10px">' + missingButton(m) + '</div>') +
@@ -1256,7 +1268,7 @@ function matchAction(act, value) {
     if (navigator.vibrate) navigator.vibrate(30);
   } else if (act === 'period') m.period = Number(value);
   else if (act === 'undo') {
-    const last = m.events[m.events.length - 1];
+    const last = Core.lastEvent(m);
     /* Ett mål tar längre tid att registrera om, så där frågar vi först. */
     if (last.type === 'goal' && !confirm('Ångra ' + eventLabel(m, last) + '?')) return;
     Core.undoLast(m);
@@ -1280,6 +1292,22 @@ function setMatchType(type) {
   $('#mType').innerHTML = Core.MATCH_TYPES.map((t) => '<button type="button" data-type="' + t + '" aria-pressed="' + (t === type) + '">' +
     Core.MATCH_TYPE_LABELS[t] + '</button>').join('');
 }
+let matchTrack = 'allt';
+const TRACK_HINTS = {
+  allt: 'Skott för båda lagen, och vilka som var inne vid målen.',
+  plusminus: 'Bara mål och vilka som var inne. Matchen räknas inte med i skottstatistiken.',
+  skott: 'Skott och mål, men inte vilka som var inne. Matchen räknas inte med i plus/minus.',
+};
+function setMatchTrack(track) {
+  matchTrack = track;
+  $('#mTrack').innerHTML = Core.TRACKS.map((t) => '<button type="button" data-track="' + t + '" aria-pressed="' + (t === track) + '">' +
+    Core.TRACK_LABELS[t] + '</button>').join('');
+  $('#mTrackHint').textContent = TRACK_HINTS[track];
+}
+$('#mTrack').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setMatchTrack(b.dataset.track);
+});
 $('#mType').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) setMatchType(b.dataset.type);
@@ -1301,6 +1329,7 @@ function openMatch(m) {
   $('#mSave').textContent = m ? 'Spara' : 'Starta match';
   $('#mDelete').hidden = !m;
   setMatchType(m ? m.type : 'serie');
+  setMatchTrack(m ? m.track : 'allt');
   $('#mOpponent').value = m ? m.opponent : '';
   $('#mDate').value = m ? m.date : Core.todayISO();
   $('#mError').textContent = '';
@@ -1335,7 +1364,7 @@ $('#mDelete').addEventListener('click', () => {
 });
 $('#formMatch').addEventListener('submit', (e) => {
   e.preventDefault();
-  const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, type: matchType, rosterIds: matchPicked };
+  const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, type: matchType, track: matchTrack, rosterIds: matchPicked };
   try {
     if (editingMatch) Core.updateMatch(state, editingMatch, fields);
     else Core.createMatch(state, fields);
@@ -1353,7 +1382,7 @@ let goal = null;   /* { match, event, fix, team, period, strength, onIce } */
 /* Live: bara lag. Rättning: event = målet som ändras, fix = lägg till ett mål som saknas.
  * Vid rättning går det även att välja lag och period. */
 function openGoal(match, team, { event, fix } = {}) {
-  const onIce = (event ? event.onIce || [] : fix ? [] : Core.suggestOnIce(match))
+  const onIce = (event ? event.onIce || [] : fix || !Core.tracksPlayers(match) ? [] : Core.suggestOnIce(match))
     .filter((id) => Core.getPlayer(state, id).role !== 'mv');
   goal = event
     ? { match, event, fix: true, team: event.team, period: event.period, strength: event.strength, onIce }
@@ -1368,7 +1397,8 @@ function openGoal(match, team, { event, fix } = {}) {
 }
 
 function renderGoal() {
-  const even = goal.strength === 'lika';
+  const tracked = Core.tracksPlayers(goal.match);
+  const even = goal.strength === 'lika' && tracked;
   if (goal.fix) {
     $('#gTeam').innerHTML = ['for', 'against'].map((t) => '<button type="button" data-team="' + t + '" aria-pressed="' + (t === goal.team) + '">' +
       esc(teamName(goal.match, t)) + '</button>').join('');
@@ -1380,7 +1410,7 @@ function renderGoal() {
   $('#gLater').hidden = !even || !!(goal.event && goal.event.onIce);
   $('#gCount').textContent = even ? goal.onIce.length + ' inne' : '';
   if (!even) {
-    $('#gPick').innerHTML = '<p class="hint">Målet räknas, men påverkar inte plus/minus. Inga spelare behöver väljas.</p>';
+    $('#gPick').innerHTML = '<p class="hint">' + (tracked ? 'Målet räknas, men påverkar inte plus/minus.' : 'Plus/minus förs inte i den här matchen.') + ' Inga spelare behöver väljas.</p>';
     return;
   }
   $('#gPick').innerHTML = '<div class="pick-head"><span class="hint">Vilka av <b>våra</b> utespelare var inne?</span>' +
@@ -1430,7 +1460,8 @@ $('#gCancel').addEventListener('click', () => $('#dlgGoal').close());
 $('#gLater').addEventListener('click', () => saveGoal(null));
 $('#formGoal').addEventListener('submit', (e) => {
   e.preventDefault();
-  saveGoal(goal.onIce);
+  /* Förs inte plus/minus sparas målet utan spelare, men redan ifyllda spelare behålls. */
+  saveGoal(Core.tracksPlayers(goal.match) || goal.onIce.length ? goal.onIce : null);
 });
 /* onIce = null sparar målet utan spelare, så att de kan fyllas i senare. */
 function saveGoal(onIce) {
@@ -1441,7 +1472,7 @@ function saveGoal(onIce) {
       : Core.addEvent(state, goal.match, Object.assign({ type: 'goal' }, fields));
     persist(); render();
     $('#dlgGoal').close();
-    toast('Sparat: ' + eventLabel(goal.match, ev) + (onIce ? '' : '. Spelarna fylls i senare.'));
+    toast('Sparat: ' + eventLabel(goal.match, ev) + (onIce || !Core.tracksPlayers(goal.match) ? '' : '. Spelarna fylls i senare.'));
   } catch (err) {
     $('#gError').textContent = err.message;
   }
@@ -1450,13 +1481,12 @@ function saveGoal(onIce) {
 /* ================= Säsong ================= */
 /* Samma mått som i matchtabellen, men ett per rad: säsongens summor är för breda för fem kolumner. */
 function seasonTotals(s) {
-  return teamTable('Motståndarna', [
-    ['Mål', s.goalsFor, s.goalsAgainst],
+  return teamTable('Motståndarna', [['Mål', s.goalsFor, s.goalsAgainst]].concat(!s.shotMatches ? [] : [
     ['Skott på mål', s.onTargetFor, s.onTargetAgainst],
     ['Miss', s.shotsFor - s.onTargetFor, s.shotsAgainst - s.onTargetAgainst],
     ['Alla skott', s.shotsFor, s.shotsAgainst],
     ['Andel på mål', percent(Core.onTargetPercent(s.onTargetFor, s.shotsFor)), percent(Core.onTargetPercent(s.onTargetAgainst, s.shotsAgainst))],
-  ]);
+  ]));
 }
 
 function percent(x) { return x === null ? '–' : x + ' %'; }
@@ -1472,9 +1502,9 @@ function teamTable(opponent, rows) {
 function extraSection(opponent, v) {
   const g = v.strengthGoals;
   const box = (x, label, sub) => '<div><b>' + percent(x) + '</b>' + label + '<span>' + sub + '</span></div>';
-  return '<section><div class="sec-head"><h2>Räddningar och avslut</h2></div><div class="card"><div class="record two">' +
-    box(Core.savePercent(v.goalsAgainst, v.onTargetAgainst), 'Räddningsprocent', 'räddade skott på mål') +
-    box(Core.scoringPercent(v.goalsFor, v.onTargetFor), 'Effektivitet', 'mål per skott på mål') + '</div></div></section>' +
+  return (!v.shotMatches ? '' : '<section><div class="sec-head"><h2>Räddningar och avslut</h2></div><div class="card"><div class="record two">' +
+    box(Core.savePercent(v.shotGoalsAgainst, v.onTargetAgainst), 'Räddningsprocent', 'räddade skott på mål') +
+    box(Core.scoringPercent(v.shotGoalsFor, v.onTargetFor), 'Effektivitet', 'mål per skott på mål') + '</div></div></section>') +
     '<section><div class="sec-head"><h2>Mål per spelform</h2></div><div class="card">' + teamTable(opponent, [
       ['Lika', g.lika.for, g.lika.against],
       ['Vårt PP', g.pp.for, g.pp.against],
@@ -1486,10 +1516,10 @@ function extraSection(opponent, v) {
 function seasonPeriods(s) {
   const pair = (a, b) => '<td><span class="for">' + a + '</span><i>–</i><span class="against">' + b + '</span></td>';
   const row = (label, v) => '<tr><th scope="row">' + label + '</th>' + pair(v.goalsFor, v.goalsAgainst) +
-    pair(v.onTargetFor, v.onTargetAgainst) + pair(v.shotsFor, v.shotsAgainst) + '</tr>';
+    (s.shotMatches ? pair(v.onTargetFor, v.onTargetAgainst) + pair(v.shotsFor, v.shotsAgainst) : '') + '</tr>';
   return '<div class="stats-teams"><span class="for">Vi</span>–<span class="against">Motståndarna</span></div>' +
-    '<table class="stats"><thead><tr><th></th><th scope="col">Mål</th><th scope="col">På mål</th><th scope="col">Alla skott</th></tr></thead><tbody>' +
-    Core.PERIODS.filter((p) => p <= 3 || s.perPeriod[p].shotsFor + s.perPeriod[p].shotsAgainst > 0)
+    '<table class="stats"><thead><tr><th></th><th scope="col">Mål</th>' + (s.shotMatches ? '<th scope="col">På mål</th><th scope="col">Alla skott</th>' : '') + '</tr></thead><tbody>' +
+    Core.PERIODS.filter((p) => p <= 3 || Object.values(s.perPeriod[p]).some((n) => n > 0))
       .map((p) => row(Core.PERIOD_SHORT[p], s.perPeriod[p])).join('') + row('Totalt', s) + '</tbody></table>';
 }
 
@@ -1509,23 +1539,25 @@ function renderSeason() {
   if (!s.matches.length) {
     return '<section><div class="card"><div class="empty-msg">Här visas säsongens statistik när första matchen är avslutad.</div></div>' + note + '</section>';
   }
-  const box = (n, label) => '<div><b>' + n + '</b><span>' + label + '</span></div>';
+  const n = s.matches.length;
+  const box = (x, label) => '<div><b>' + x + '</b><span>' + label + '</span></div>';
   return filter + '<section><div class="sec-head"><h2>Laget</h2></div><div class="card"><div class="record">' +
       box(s.matches.length, s.matches.length === 1 ? 'Match' : 'Matcher') + box(s.wins, s.wins === 1 ? 'Vinst' : 'Vinster') +
       box(s.draws, s.draws === 1 ? 'Oavgjord' : 'Oavgjorda') + box(s.losses, s.losses === 1 ? 'Förlust' : 'Förluster') + '</div></div>' + note + '</section>' +
-    '<section><div class="sec-head"><h2>Mål och skott</h2></div><div class="card">' + seasonTotals(s) + '</div></section>' +
+    '<section><div class="sec-head"><h2>Mål och skott</h2></div><div class="card">' + seasonTotals(s) + '</div>' + (s.shotMatches === n ? '' : '<p class="hint">Skott' +
+      (s.shotMatches ? ', räddningsprocent och effektivitet bygger på ' + s.shotMatches + ' av ' + n + ' matcher' : ' har inte förts') + '. Målen räknas från alla matcher.</p>') + '</section>' +
     '<section><div class="sec-head"><h2>Per period</h2></div><div class="card">' + seasonPeriods(s) + '</div></section>' +
     extraSection('Motståndarna', s) +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
-    '<div class="card">' + plusMinusTable(s.players, true) + '</div>' +
+    '<div class="card">' + (s.playerMatches ? plusMinusTable(s.players, true) : '<div class="empty-msg">Plus/minus har inte förts i de här matcherna.</div>') + '</div>' +
+    (s.playerMatches && s.playerMatches < n ? '<p class="hint">Plus/minus bygger på ' + s.playerMatches + ' av ' + n + ' matcher.</p>' : '') +
     (s.missingPlayers ? '<p class="hint">Inte komplett: ' + s.missingPlayers + ' mål saknar spelare. Öppna matchen för att fylla i.</p>' : '') + '</section>' +
     '<section><div class="sec-head"><h2>Matcher</h2><span class="count">Senaste först</span></div><div class="card">' +
     s.matches.reverse().map((x) => {
       const diff = x.goalsFor - x.goalsAgainst;
       return '<button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-        '</span><div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div><div class="sub">På mål ' + x.onTargetFor + '–' + x.onTargetAgainst +
-        ' · Alla skott ' + x.shotsFor + '–' + x.shotsAgainst +
-        '</div></span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
+        '</span><div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div>' + shotsLine(x) +
+        '</span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
         '</span><span class="chev">›</span></button>';
     }).join('') + '</div></section>' +
     '<div class="btn-pair"><button class="btn primary block" data-match="shareseason">Dela säsongen</button>' +

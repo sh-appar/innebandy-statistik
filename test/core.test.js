@@ -613,6 +613,54 @@ test('matchfil: annan trupp, samma namn kopplas ihop och nya spelare läggs till
   assert.equal(Core.matchFileName(m), 'match-a-o-lag-' + m.date + '.txt');
 });
 
+test('bara plus/minus: skotten hålls utanför, målen räknas', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'shot', team: 'against' });
+  Core.addEvent(s, m, { type: 'shot', team: 'against' });
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'lika', onIce: L1 });
+  m.finished = true;
+  const x = Core.createMatch(s, { opponent: 'X', rosterIds: m.rosterIds, track: 'plusminus' });
+  Core.addEvent(s, x, { type: 'goal', team: 'against', strength: 'lika', onIce: L1 });
+  x.finished = true;
+  const r = Core.seasonSummary(s);
+  assert.deepEqual([r.goalsAgainst, r.onTargetAgainst, r.shotGoalsAgainst, r.shotMatches, r.playerMatches], [2, 3, 1, 1, 2]);
+  assert.equal(r.players[L1[0]].net, -2);
+  assert.deepEqual([r.perPeriod[1].goalsAgainst, r.perPeriod[1].onTargetAgainst], [2, 3]);
+  const t = Core.matchText(s, x);
+  assert.ok(!t.includes('Skott') && !t.includes('räddningsprocent') && t.includes('Plus/minus'));
+  assert.ok(Core.seasonText(s).includes('Skott (1 av 2 matcher): på mål 0–3'));
+  assert.ok(Core.seasonText(s).includes('Vår räddningsprocent: 67 %'));
+  assert.ok(Core.seasonCsv(s).includes(';X;Serie;0;1;;;;;;\r\n'));
+});
+
+test('bara skott: inget plus/minus, inga påminnelser, matchen räknas inte för spelarna', () => {
+  const { s, m, L1 } = setup();
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: L1 });
+  Core.updateMatch(s, m, { track: 'skott' });
+  Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'lika', onIce: null });
+  assert.equal(Core.goalsMissingPlayers(m).length, 0);
+  assert.deepEqual(Core.matchSummary(s, m).plusMinus, {});
+  const r = Core.seasonSummary(s);
+  assert.deepEqual([r.players, r.shotMatches, r.playerMatches], [{}, 1, 0]);
+  const t = Core.matchText(s, m);
+  assert.ok(t.includes('Skott (') && !t.includes('Plus/minus') && !t.includes('inne:') && !t.includes('saknas'));
+  Core.updateMatch(s, m, { track: 'allt' });
+  assert.equal(Core.goalsMissingPlayers(m).length, 1);
+  assert.equal(Core.matchSummary(s, m).plusMinus[L1[0]].net, 1);
+  assert.throws(() => Core.updateMatch(s, m, { track: 'x' }));
+  assert.equal(Core.normalize({ matches: [{ id: 'a' }] }).matches[0].track, 'allt');
+});
+
+test('ångra hoppar över skott som inte förs', () => {
+  const { s, m } = setup();
+  const g = Core.addEvent(s, m, { type: 'goal', team: 'for', strength: 'pp' });
+  Core.addEvent(s, m, { type: 'shot', team: 'for' });
+  Core.updateMatch(s, m, { track: 'plusminus' });
+  assert.equal(Core.undoLast(m), g);
+  assert.equal(Core.undoLast(m), null);
+  assert.equal(m.events.length, 1);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html och sw.js är märkta med rätt version', () => {
   const fs = require('fs'), path = require('path');
