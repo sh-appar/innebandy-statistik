@@ -556,6 +556,7 @@
 /* ================= Tillstånd och lagring ================= */
 const state = Core.load(localStorage);
 let tab = 'trupp';
+let reportId = null;   /* matchen vars rapport visas, annars null */
 
 function persist() {
   try { Core.save(localStorage, state); }
@@ -739,23 +740,72 @@ async function shareSeasonCsv() {
 /* ================= Navigering ================= */
 function setTab(t) {
   tab = t;
-  leaveReport();
-  document.querySelectorAll('nav.tabs button').forEach((b) => {
-    if (b.dataset.tab === t) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
-  });
+  reportId = null;
   render();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
+/* ---------- Telefonens bakåtknapp ----------
+ * Historiken speglar var man är: start → Match → annan flik → matchrapport. Bakåt går ett steg
+ * uppåt, och först från Match stängs appen, efter en påminnelse. */
+function viewPath() {
+  const path = [{ tab: 'match' }];
+  if (tab !== 'match') path.push({ tab });
+  if (reportId) path.push({ tab, reportId });
+  return path;
+}
+
+let historyOn = false;     /* stegen läggs in vid första trycket, webbläsaren hoppar över dem annars */
+let historyMoving = false; /* väntar på att history.go ska bli klar */
+
+function syncHistory() {
+  if (!historyOn || historyMoving) return;
+  const path = viewPath();
+  const depth = (history.state && history.state.depth) || 0;
+  if (path.length < depth) {
+    historyMoving = true;
+    history.go(path.length - depth);
+    return;
+  }
+  if (path.length === depth) history.replaceState(Object.assign({ depth }, path[depth - 1]), '');
+  for (let i = depth; i < path.length; i++) history.pushState(Object.assign({ depth: i + 1 }, path[i]), '');
+}
+
+document.addEventListener('click', () => { historyOn = true; syncHistory(); }, true);
+
+window.addEventListener('popstate', () => {
+  if (historyMoving) { historyMoving = false; syncHistory(); return; }
+  /* Nyare telefoner stänger dialogen själva. På övriga gör vi det här och stannar kvar i vyn. */
+  const open = document.querySelectorAll('dialog[open]');
+  if (open.length) {
+    open.forEach((d) => d.close());
+    syncHistory();
+    return;
+  }
+  const to = history.state && history.state.depth ? history.state : null;
+  if (!to) {
+    historyOn = false;
+    toast('Tryck bakåt igen för att stänga appen.');
+  }
+  tab = to ? to.tab : 'match';
+  reportId = to && to.reportId && Core.getMatch(state, to.reportId) ? to.reportId : null;
+  render();
+  window.scrollTo(0, 0);
+});
+
 function render() {
   const v = $('#view');
+  document.querySelectorAll('nav.tabs button').forEach((b) => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   if (tab === 'trupp') v.innerHTML = renderTrupp();
   else if (tab === 'match') v.innerHTML = renderMatch();
   else v.innerHTML = renderSeason();
   updateWakeLock();
   saveView();
+  syncHistory();
 }
 
 /* Vyn sparas så länge fliken lever, så att en omladdning stannar kvar där man var. */
@@ -770,8 +820,6 @@ function restoreView() {
   setTab(v.tab);
   if (v.reportId && Core.getMatch(state, v.reportId)) {
     reportId = v.reportId;
-    /* Steget i historiken finns oftast kvar efter en omladdning. */
-    if (!(history.state && history.state.report)) history.pushState({ report: true }, '');
     render();
   }
   return true;
@@ -925,34 +973,19 @@ function renderMatch() {
 }
 
 /* ---------- Matchrapport: pausvy under match, statistik och rättningar efteråt ---------- */
-let reportId = null;
 
 function reportMatch() { return reportId ? Core.getMatch(state, reportId) : null; }
 
-/* Rapporten får ett eget steg i historiken, så att telefonens bakåtknapp går tillbaka i stället för att stänga appen. */
 function openReport(id) {
   reportId = id;
-  history.pushState({ report: true }, '');
   render();
   window.scrollTo(0, 0);
-}
-function leaveReport() {
-  if (!reportId) return;
-  reportId = null;
-  if (history.state && history.state.report) history.back();
 }
 function closeReport() {
-  leaveReport();
+  reportId = null;
   render();
   window.scrollTo(0, 0);
 }
-window.addEventListener('popstate', () => {
-  if (!reportId) return;
-  reportId = null;
-  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-  render();
-  window.scrollTo(0, 0);
-});
 
 /* Påminnelse som öppnar första målet utan spelare. Tom när inget saknas. */
 function missingButton(m) {
@@ -1131,7 +1164,7 @@ function deleteMatch(m) {
   if (!confirm('Ta bort matchen mot ' + m.opponent + ' ' + m.date + ' (' + s.goalsFor.total + '–' + s.goalsAgainst.total +
     ') och all dess statistik? Det går inte att ångra.')) return false;
   Core.removeMatch(state, m.id);
-  leaveReport();
+  reportId = null;
   persist(); render();
   toast('Matchen mot ' + m.opponent + ' är borttagen.');
   return true;
