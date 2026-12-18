@@ -247,6 +247,23 @@
   .step-team.t-for{color:var(--accent)} .step-team.t-against{color:#b3261e}
   .step-team{font-weight:700;margin:14px 0 2px}
 
+  /* ---------- Glömt byta period ---------- */
+  #dlgMove .sheet-body{display:flex;flex-direction:column}
+  #vList{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:46vh;max-height:46dvh;position:relative}
+  #vList:empty{display:none}
+  .mv{
+    display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;text-align:left;
+    border:0;border-top:1px solid var(--line);border-left:5px solid transparent;background:#fff;
+  }
+  .mv:first-child{border-top:0}
+  .mv .t{color:var(--muted);min-width:44px;font-variant-numeric:tabular-nums}
+  .mv .main{flex:1;min-width:0;overflow-wrap:anywhere}
+  .mv.goal .main{font-weight:700}
+  .mv .p{font-weight:700;color:var(--muted)}
+  .mv.moves{background:var(--accent-soft);border-left-color:var(--accent)}
+  .mv.moves .p{color:var(--accent)}
+  .mv-gap{padding:6px 12px;border-top:1px solid var(--line);background:#fff4e5;color:#8a4f00;font-size:14px;font-weight:600;text-align:center}
+
   /* ---------- Meddelande ---------- */
   .toast{
     position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -378,7 +395,7 @@
           <li><b>Skott:</b> tryck på <b>På mål</b> eller <b>Miss</b> för rätt lag. Vi är blå, motståndaren är röd.</li>
           <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj Lika, PP eller BP, och vid Lika vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
           <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
-          <li><b>Byt period</b> med P1, P2, P3 och FL (förlängning) när en ny period börjar. Det är lätt att glömma!</li>
+          <li><b>Byt period</b> med P1, P2, P3 och FL (förlängning) när en ny period börjar. Glömde du? Tryck på <b>Glömt byta period?</b> längst ner, så flyttas det som hamnat fel.</li>
           <li><b>Tryckte du fel?</b> <b>Ångra</b> tar bort det senaste. Du kan trycka flera gånger.</li>
           <li>Tryck på <b>Avsluta match</b> när matchen är slut.</li>
         </ol>
@@ -403,6 +420,7 @@
           <li><b>Rätta ett mål:</b> tryck på målet i listan. Du kan ändra lag, period, spelform och spelare, eller ta bort det.</li>
           <li><b>Ett mål saknas:</b> tryck på <b>+ Lägg till mål som saknas</b>.</li>
           <li><b>Fel antal skott:</b> tryck på <b>Rätta skott</b> och använd − och + för rätt period.</li>
+          <li><b>Glömde du byta period?</b> Tryck på <b>Glömt byta period?</b> och sedan på det första som hör till nästa period. Det och allt efter flyttas. Klockslag och långa uppehåll visas, så att pausen är lätt att hitta.</li>
           <li><b>Avslutade du för tidigt?</b> Tryck på <b>Fortsätt matchen</b> längst ner.</li>
           <li><b>Fel lagnamn, datum, matchtyp eller trupp:</b> tryck på <b>Ändra match</b>.</li>
         </ul>
@@ -545,11 +563,27 @@
   </div>
 </dialog>
 
+<!-- Glömt byta period -->
+<dialog id="dlgMove">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Glömt byta period</h3></div>
+    <div class="sheet-body">
+      <div class="seg" id="vPeriod"></div>
+      <p class="hint" id="vHint" role="status"></p>
+      <div id="vList"></div>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="vCancel"></button>
+      <button type="button" class="btn primary" id="vMove"></button>
+    </div>
+  </div>
+</dialog>
+
 <input type="file" id="matchFile" hidden>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=550a6a4b"></script>
+<script src="core.js?v=1720387c"></script>
 <script>
 'use strict';
 
@@ -1001,7 +1035,8 @@ function renderReport(m) {
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
     '<div class="report-date">' + esc(m.date) + ' · ' + Core.MATCH_TYPE_LABELS[m.type] + (m.track === 'allt' ? '' : ' · Bara ' + Core.TRACK_LABELS[m.track].toLowerCase()) + (m.finished ? '' : ' · pågår, ' + Core.PERIOD_LABELS[m.period].toLowerCase()) + '</div>' +
     '<section><div class="card">' + statsTable(m, s) + '</div>' +
-    (Core.tracksShots(m) ? '<button class="btn block" data-match="shots">Rätta skott</button>' : '') + '</section>' +
+    (Core.tracksShots(m) ? '<button class="btn block" data-match="shots">Rätta skott</button>' : '') +
+    '<button class="btn block" data-match="move">Glömt byta period?</button></section>' +
     extraSection(m.opponent, { shotMatches: Core.tracksShots(m) ? 1 : 0, shotGoalsFor: s.goalsFor.total, shotGoalsAgainst: s.goalsAgainst.total,
       onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total, strengthGoals: s.strengthGoals }) +
     '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
@@ -1097,11 +1132,92 @@ $('#sRows').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const shot = { team: b.dataset.team, onTarget: b.dataset.kind === 'on', period: shotFix.period };
-  if (b.dataset.step === '1') Core.addEvent(state, shotFix.match, Object.assign({ type: 'shot' }, shot));
+  if (b.dataset.step === '1') Core.addEvent(state, shotFix.match, Object.assign({ type: 'shot', added: true }, shot));
   else Core.removeShot(shotFix.match, shot);
   persist(); render(); renderShots();
 });
 $('#sClose').addEventListener('click', () => $('#dlgShots').close());
+
+/* ---------- Dialog: glömt byta period ---------- */
+let periodMove = null;   /* { match, period, startId, done }, done = svaret från flytten när den är gjord */
+
+function selectMovePeriod(period) {
+  const found = Core.suggestPeriodStart(periodMove.match, period);
+  Object.assign(periodMove, { period, startId: found && found.event.id, done: null });
+  renderMove();
+  const first = $('#vList .moves');
+  $('#vList').scrollTop = first ? first.offsetTop - 110 : 0;
+}
+
+/* Börjar i perioden med längst uppehåll, annars i den senaste där något är registrerat. */
+function openMove(m) {
+  const from = Core.PERIODS.slice(0, -1).filter((p) => Core.periodEvents(m, p).length);
+  if (!from.length) return toast('Det finns inget att flytta än.');
+  let best = null;
+  for (const p of from) {
+    const found = Core.suggestPeriodStart(m, p);
+    if (found && (!best || found.gap > best.gap)) best = { period: p, gap: found.gap };
+  }
+  periodMove = { match: m };
+  $('#dlgMove').showModal();
+  selectMovePeriod(best ? best.period : from[from.length - 1]);
+}
+
+function clockText(at) {
+  return Number.isFinite(at) ? new Date(at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+function renderMove() {
+  const { match, period, startId, done } = periodMove;
+  const from = Core.PERIOD_SHORT[period], to = Core.PERIOD_SHORT[period + 1];
+  const list = Core.periodEvents(match, period);
+  const start = list.findIndex((x) => x.event.id === startId);
+  const n = start === -1 ? 0 : list.length - start;
+  $('#vPeriod').hidden = !!done;
+  $('#vPeriod').innerHTML = Core.PERIODS.slice(0, -1).map((p) => '<button type="button" data-period="' + p + '" aria-pressed="' + (p === period) + '">' +
+    Core.PERIOD_SHORT[p] + ' → ' + Core.PERIOD_SHORT[p + 1] + '</button>').join('');
+  $('#vCancel').textContent = done ? 'Ångra flytten' : 'Avbryt';
+  $('#vMove').textContent = done ? 'Klar' : n ? 'Flytta ' + n + ' till ' + to : 'Flytta';
+  $('#vMove').disabled = !done && !n;
+  if (done) {
+    $('#vHint').textContent = done.count + (done.count === 1 ? ' registrering' : ' registreringar') + ' flyttades från ' + from + ' till ' + to + '.' +
+      (done.switched ? ' Matchen står nu på ' + to + '.' : '');
+    $('#vList').innerHTML = '';
+    return;
+  }
+  $('#vHint').textContent = !list.length ? 'Inget är registrerat i ' + from + '.'
+    : 'Tryck på det första som hör till ' + to + '. Det och allt efter flyttas. Det du lagt till i efterhand flyttas inte.';
+  $('#vList').innerHTML = list.map(({ event: e, gap }, i) => {
+    const moves = n > 0 && i >= start;
+    const kind = e.type === 'goal' ? 'goal' : Core.isOnTarget(e) ? 'on' : 'off';
+    return (gap >= Core.MIN_BREAK ? '<div class="mv-gap">' + gap + ' minuters uppehåll</div>' : '') +
+      '<button type="button" class="mv' + (kind === 'goal' ? ' goal' : '') + (moves ? ' moves' : '') + '" data-start="' + esc(e.id) + '" aria-pressed="' + (i === start) + '">' +
+      '<span class="t">' + clockText(e.at) + '</span><span class="main">' + KIND_LABELS[kind] + ', ' + esc(teamName(match, e.team)) + '</span>' +
+      '<span class="p">' + (moves ? to : from) + '</span></button>';
+  }).join('');
+}
+
+$('#vPeriod').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) selectMovePeriod(Number(b.dataset.period));
+});
+$('#vList').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) { periodMove.startId = b.dataset.start; renderMove(); }
+});
+$('#vCancel').addEventListener('click', () => {
+  if (!periodMove.done) return $('#dlgMove').close();
+  Core.undoPeriodMove(periodMove.match, periodMove.done);
+  persist(); render();
+  selectMovePeriod(periodMove.period);
+});
+$('#vMove').addEventListener('click', () => {
+  if (periodMove.done) return $('#dlgMove').close();
+  const list = Core.periodEvents(periodMove.match, periodMove.period);
+  const count = list.length - list.findIndex((x) => x.event.id === periodMove.startId);
+  periodMove.done = Object.assign(Core.moveToNextPeriod(periodMove.match, periodMove.startId), { count });
+  persist(); render(); renderMove();
+});
 
 function renderMatchList() {
   const enough = Core.sortedPlayers(state).filter((p) => p.role === 'ute').length >= Core.MIN_ON_ICE;
@@ -1155,7 +1271,8 @@ function renderLive(m) {
     /* Under knapparna, så att de inte flyttar sig mitt i matchen. */
     (missingButton(m) && '<div style="margin-top:10px">' + missingButton(m) + '</div>') +
     '<div class="btn-pair"><button class="btn block" data-match="report">📊 Pausvy</button>' +
-    '<button class="btn block" data-match="finish">Avsluta match</button></div>';
+    '<button class="btn block" data-match="finish">Avsluta match</button></div>' +
+    '<button class="btn link block" data-match="move">Glömt byta period?</button>';
 }
 
 /* Frågar först. Returnerar true om matchen togs bort. */
@@ -1188,6 +1305,7 @@ function matchAction(act, value) {
   }
   if (act === 'csv') return shareSeasonCsv();
   if (act === 'shots') return openShots(m);
+  if (act === 'move') return openMove(m);
   if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
   if (act === 'fill') return openGoal(m, null, { event: Core.goalsMissingPlayers(m)[0] });
   if (act === 'editgoal') return openGoal(m, null, { event: m.events.find((e) => e.id === value) });
@@ -1503,7 +1621,7 @@ function saveGoal(onIce) {
     const fields = { team: goal.team, period: goal.period, strength: goal.strength, onIce };
     const ev = goal.event
       ? Core.updateEvent(state, goal.match, goal.event.id, fields)
-      : Core.addEvent(state, goal.match, Object.assign({ type: 'goal' }, fields));
+      : Core.addEvent(state, goal.match, Object.assign({ type: 'goal', added: goal.fix }, fields));
     persist(); render();
     $('#dlgGoal').close();
     toast('Sparat: ' + eventLabel(goal.match, ev) + (onIce || !Core.tracksPlayers(goal.match) ? '' : '. Spelarna fylls i senare.'));

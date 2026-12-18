@@ -17,6 +17,9 @@
   const PERIOD_LABELS = { 1: 'Period 1', 2: 'Period 2', 3: 'Period 3', 4: 'Förlängning' };
   const PERIOD_SHORT = { 1: 'P1', 2: 'P2', 3: 'P3', 4: 'FL' };
 
+  /* Så många minuter utan registrering krävs för att det ska se ut som en periodpaus. */
+  const MIN_BREAK = 5;
+
   /* Spelform vid mål. Bara 'lika' påverkar plus/minus.
    * 'lika' = ingen av lagen har färre spelare på grund av utvisning.
    * Det gäller även 6 mot 5 / 5 mot 6 (tom kasse), 4 mot 4 och 3 mot 3. */
@@ -390,8 +393,9 @@
    *   onTarget: bara för skott, false = ej på mål (utanför, över eller täckt)
    *   strength: bara för mål, 'lika' | 'pp' | 'bp'
    *   onIce:    bara för mål i lika numerär, 3–6 utespelare, eller null = fylls i senare
+   *   added:    true = tillagt i efterhand, så klockslaget säger inget om när det hände
    * Ett mål räknas automatiskt även som ett skott på mål i beräkningarna. */
-  function addEvent(state, match, { type, team, onTarget, strength, onIce, period }) {
+  function addEvent(state, match, { type, team, onTarget, strength, onIce, period, added }) {
     if (type !== 'goal' && type !== 'shot') throw new Error('Okänd händelsetyp.');
     if (team !== 'for' && team !== 'against') throw new Error('Okänt lag.');
     const ev = { id: uid(), type, team, period: period || match.period, at: Date.now() };
@@ -405,6 +409,7 @@
         ev.onIce = Array.from(new Set(onIce));
       }
     }
+    if (added) ev.added = true;
     match.events.push(ev);
     return ev;
   }
@@ -443,6 +448,48 @@
       }
     }
     return null;
+  }
+
+  /* ---------- Glömt byta period ---------- */
+
+  /* Det som registrerades under spel i en period, i tidsordning. Rättningar i efterhand ingår inte.
+   * gap = hela minuter sedan förra registreringen. */
+  function periodEvents(match, period) {
+    let prev = null;
+    return match.events
+      .filter((e) => e.period === period && !e.added && (e.type === 'goal' || tracksShots(match)))
+      .map((event) => {
+        const at = Number.isFinite(event.at) ? event.at : null;
+        const gap = at !== null && prev !== null ? Math.max(0, Math.floor((at - prev) / 60000)) : 0;
+        if (at !== null) prev = at;
+        return { event, gap };
+      });
+  }
+
+  /* Längsta uppehållet i perioden är troligen pausen. Returnerar { event, gap }, eller null om inget är långt nog. */
+  function suggestPeriodStart(match, period) {
+    let best = null;
+    for (const x of periodEvents(match, period)) if (x.gap >= MIN_BREAK && (!best || x.gap > best.gap)) best = x;
+    return best;
+  }
+
+  /* Flyttar händelsen och allt som registrerades efter den i samma period till nästa period.
+   * Står en pågående match kvar i den gamla perioden byts den också. Svaret används för att ångra. */
+  function moveToNextPeriod(match, eventId) {
+    const start = match.events.findIndex((e) => e.id === eventId);
+    if (start === -1) throw new Error('Händelsen finns inte.');
+    const from = match.events[start].period, to = from + 1;
+    if (!PERIODS.includes(to)) throw new Error('Det finns ingen period efter förlängningen.');
+    const moved = match.events.slice(start).filter((e) => e.period === from && !e.added);
+    for (const e of moved) e.period = to;
+    const switched = !match.finished && match.period === from;
+    if (switched) match.period = to;
+    return { ids: moved.map((e) => e.id), from, to, switched };
+  }
+
+  function undoPeriodMove(match, move) {
+    for (const e of match.events) if (move.ids.includes(e.id)) e.period = move.from;
+    if (move.switched) match.period = move.from;
   }
 
   /* Alla mål i periodordning med ställningen efter varje mål.
@@ -889,13 +936,13 @@
   }
 
   return {
-    SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT,
+    SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT, MIN_BREAK,
     STRENGTHS, STRENGTH_LABELS, MATCH_TYPES, MATCH_TYPE_LABELS, TRACKS, TRACK_LABELS, tracksShots, tracksPlayers, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
     uid, todayISO, nowText, emptyState,
     defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
-    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, linesForRoster, matchLines, movePlayer, addMatchLine, setMatchLines, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
+    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, linesForRoster, matchLines, movePlayer, addMatchLine, setMatchLines, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, periodEvents, suggestPeriodStart, moveToNextPeriod, undoPeriodMove, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
     matchText, seasonText, seasonCsv, createBackup, backupName, readBackup, createMatchFile, matchFileName, importMatch,
     normalize, load, save,

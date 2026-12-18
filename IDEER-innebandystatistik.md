@@ -14,7 +14,6 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 
 *Tillagda 2026-12-16.*
 
-- **Hjälp när man glömt byta period.** En knapp som flyttar allt som registrerats efter en viss tidpunkt till nästa period. I dag rättas skotten ett och ett.
 - **Dela på jobbet:** en person för plus/minus och en för skott på varsin telefon, och appen slår ihop dem till en match. Större ändring. *Tillagd 2026-12-17.*
 - **Spelarsida:** tryck på en spelare och se plus/minus match för match.
 - **Dela upp i säsonger,** t.ex. 2026/27 och 2027/28. I version 1 räknas alla avslutade matcher som en säsong.

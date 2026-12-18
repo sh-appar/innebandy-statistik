@@ -3,6 +3,19 @@
 const assert = require('node:assert/strict');
 const Core = require('../core.js');
 
+/* Fyra registreringar i period 1 med 12 minuters uppehåll i mitten, och ett skott tillagt i efterhand. */
+function periodSetup() {
+  const s = Core.emptyState();
+  const ids = ['A', 'B', 'C'].map((name) => Core.addPlayer(s, { name }).id);
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: ids });
+  const shot = (team, extra) => Core.addEvent(s, m, Object.assign({ type: 'shot', team, onTarget: true }, extra));
+  shot('for'); shot('for'); shot('against');
+  Core.addEvent(s, m, { type: 'goal', team: 'against', strength: 'lika', onIce: ids });
+  shot('for', { period: 1, added: true });
+  [0, 2, 14, 15, 40].forEach((min, i) => { m.events[i].at = 1e12 + min * 60000; });
+  return { s, m };
+}
+
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log('  ok   ' + name); }
@@ -707,6 +720,55 @@ test('femmor per match: äldre matcher använder truppens, matchfil kopplar om s
   assert.deepEqual(r.match.lines[0].playerIds, own);
   delete m.lines;
   assert.equal(Core.rosterGroups(s, m)[0].name, 'Ettan');
+});
+
+test('glömt byta period: pausen föreslås, allt efter flyttas och flytten går att ångra', () => {
+  const { s, m } = periodSetup();
+  const ids = m.events.map((e) => e.id);
+  const found = Core.suggestPeriodStart(m, 1);
+  assert.equal(found.event.id, ids[2]);
+  assert.equal(found.gap, 12);
+  const before = JSON.stringify(m);
+
+  const move = Core.moveToNextPeriod(m, ids[2]);
+  assert.deepEqual(m.events.map((e) => e.period), [1, 1, 2, 2, 1]);   /* den sista är tillagd i efterhand */
+  assert.equal(m.period, 2);
+  const sum = Core.matchSummary(s, m);
+  assert.equal(sum.shotsFor.perPeriod[1], 3);
+  assert.equal(sum.goalsAgainst.perPeriod[2], 1);
+  assert.equal(sum.shotsFor.total + sum.shotsAgainst.total, 5);
+
+  Core.undoPeriodMove(m, move);
+  assert.equal(JSON.stringify(m), before);
+});
+
+test('glömt byta period: perioden behålls om den redan är bytt eller matchen är slut', () => {
+  const a = periodSetup().m;
+  a.period = 2;
+  const later = { id: 'senare', type: 'shot', team: 'for', onTarget: true, period: 2, at: 1 };
+  a.events.push(later);
+  const move = Core.moveToNextPeriod(a, a.events[2].id);
+  assert.equal(a.period, 2);
+  Core.undoPeriodMove(a, move);
+  assert.equal(later.period, 2);
+  assert.equal(a.period, 2);
+
+  const b = periodSetup().m;
+  b.finished = true;
+  Core.moveToNextPeriod(b, b.events[2].id);
+  assert.equal(b.period, 1);
+  b.events[3].period = 4;
+  assert.throws(() => Core.moveToNextPeriod(b, b.events[3].id), /förlängningen/);
+  assert.throws(() => Core.moveToNextPeriod(b, 'finnsinte'), /finns inte/);
+});
+
+test('glömt byta period: utan klockslag eller långt uppehåll föreslås inget', () => {
+  const { m } = periodSetup();
+  m.events.forEach((e, i) => { e.at = i * 60000; });
+  assert.equal(Core.suggestPeriodStart(m, 1), null);
+  m.events.forEach((e) => { delete e.at; });
+  assert.equal(Core.suggestPeriodStart(m, 1), null);
+  assert.equal(Core.periodEvents(m, 1).length, 4);
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
