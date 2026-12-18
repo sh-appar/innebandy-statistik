@@ -149,9 +149,6 @@
   .pick small{display:block;color:var(--muted);font-size:12px}
   .pick[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
   .pick-count{font-weight:600}
-  details.others{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
-  details.others summary{color:var(--accent);font-weight:600;padding:10px 0;cursor:pointer}
-  details.others .pick small{color:#a15c00}
 
   /* ---------- Match (live) ---------- */
   .match-row{display:flex;border-top:1px solid var(--line)}
@@ -199,6 +196,9 @@
   .ice b{font-size:20px;line-height:1.2}
   .ice span{font-size:11px;line-height:1.15;width:100%;overflow-wrap:anywhere;hyphens:auto}
   .ice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  .ice.free{border-style:dashed;color:var(--muted);justify-content:center}
+  #xHint{min-height:2.7em}
+  .live-links{display:flex;gap:18px;flex:none}
   #mType button{padding:12px 4px}
   #gStrength button{padding:7px 4px}
   #gStrength button small{display:block;font-weight:400;font-size:12px}
@@ -350,7 +350,7 @@
       </label>
       <div class="backup">
         <div class="title">Säkerhetskopia</div>
-        <p class="hint">Trupp, femmor och matcher finns bara i den här telefonen. Spara en kopia någon annanstans, t.ex. i Google Drive eller i ett mejl till dig själv. Kopian innehåller spelarnas namn.</p>
+        <p class="hint">Trupp och matcher finns bara i den här telefonen. Spara en kopia någon annanstans, t.ex. i Google Drive eller i ett mejl till dig själv. Kopian innehåller spelarnas namn.</p>
         <p class="hint" id="backupLast"></p>
         <div class="btn-pair">
           <button type="button" class="btn" id="btnBackupShare">Skicka kopia</button>
@@ -374,6 +374,7 @@
         <ol>
           <li>Tryck på <b>Match → + Ny match</b>. Skriv motståndare, välj matchtyp och vilka som spelar.</li>
           <li><b>Hinner du inte allt?</b> Välj under <b>Vad ska föras?</b> om du bara för plus/minus eller bara skott. Målen registreras alltid. Du kan byta mitt i matchen med <b>Ändra</b>.</li>
+          <li><b>Stäm av femmorna</b> som visas när matchen startar. Tryck på två spelare för att byta plats på dem, eller på en spelare och en tom plats. Möbleras det om under matchen trycker du på <b>Femmor</b> högst upp.</li>
           <li><b>Skott:</b> tryck på <b>På mål</b> eller <b>Miss</b> för rätt lag. Vi är blå, motståndaren är röd.</li>
           <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj Lika, PP eller BP, och vid Lika vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
           <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
@@ -436,10 +437,10 @@
           <li><b>iPhone:</b> öppna länken i Safari och tryck på <b>Dela → Lägg till på hemskärmen</b>. Gör det innan du lägger in något, för appen på hemskärmen delar inte data med Safari.</li>
         </ul>
         <p>Sedan fungerar appen även utan internet.</p>
-        <h4>Trupp och femmor</h4>
+        <h4>Truppen</h4>
         <ul>
           <li>Lägg till spelare under <b>Trupp</b>. Markera målvakterna som Målvakt.</li>
-          <li>Lägg in femmorna, så går det snabbare att välja vilka som var inne vid ett mål. En spelare kan bara vara med i en femma.</li>
+          <li>Femmorna lägger du in när du startar en match. Nästa match börjar med samma femmor, så då behöver du bara ändra det som skiljer.</li>
           <li>En match kan ha högst 20 spelare, målvakter inräknade.</li>
         </ul>
       </details>
@@ -462,21 +463,6 @@
     </div>
     <div class="sheet-foot"><button type="button" class="btn primary" id="btnHelpClose" autofocus>Stäng</button></div>
   </div>
-</dialog>
-
-<!-- Femma: lägg till / ändra -->
-<dialog id="dlgLine">
-  <form class="sheet" method="dialog" id="formLine" novalidate>
-    <div class="sheet-head"><h3 id="lineTitle">Ny femma</h3><span class="pick-count" id="lineCount"></span></div>
-    <div class="sheet-body">
-      <label class="field"><span>Namn</span>
-        <input type="text" id="lName" autocomplete="off" enterkeyhint="done"></label>
-      <p class="hint">Tryck på de utespelare som ingår (högst 5).</p>
-      <div id="linePick"></div>
-      <p class="error" id="lError"></p>
-    </div>
-    <div class="sheet-foot" id="lineFoot"></div>
-  </form>
 </dialog>
 
 <!-- Match: ny / ändra -->
@@ -502,6 +488,22 @@
       <button type="submit" class="btn primary" id="mSave">Starta match</button>
     </div>
   </form>
+</dialog>
+
+<!-- Matchens femmor -->
+<dialog id="dlgLines">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Matchens femmor</h3></div>
+    <div class="sheet-body">
+      <p class="hint" id="xHint" role="status"></p>
+      <div id="xRows"></div>
+      <button type="button" class="btn block" id="xAdd">+ Lägg till femma</button>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="xCancel">Avbryt</button>
+      <button type="button" class="btn primary" id="xSave" autofocus>Spara femmor</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Mål: spelform och vilka som var inne -->
@@ -547,7 +549,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=e1e1f947"></script>
+<script src="core.js?v=550a6a4b"></script>
 <script>
 'use strict';
 
@@ -806,17 +808,6 @@ function renderTrupp() {
   }
   h += '</section>';
 
-  h += '<section><div class="sec-head"><h2>Femmor</h2><span class="count">' + state.lines.length + '</span></div><div class="card">';
-  if (!state.lines.length) h += '<div class="empty-msg">Inga femmor än. Femmorna gör det snabbare att välja vilka som var inne vid ett mål.</div>';
-  for (const l of state.lines) {
-    const names = Core.sortedPlayers(state).filter((p) => l.playerIds.includes(p.id)).map(playerLabel);
-    const missing = Core.LINE_SIZE - names.length;
-    h += '<button class="row" data-edit-line="' + l.id + '"><span class="main"><span class="title">' + esc(l.name) +
-      '</span><div class="sub">' + (names.length ? esc(names.join(', ')) : 'Inga spelare valda') +
-      (missing > 0 && names.length ? ' · ' + names.length + ' av ' + Core.LINE_SIZE : '') +
-      '</div></span><span class="chev">›</span></button>';
-  }
-  h += '</div><button class="btn block" data-add-line' + (outfield ? '' : ' disabled') + '>+ Lägg till femma</button></section>';
   return h;
 }
 
@@ -826,8 +817,6 @@ $('#view').addEventListener('click', (e) => {
   if (t.hasAttribute('data-add-player')) openPlayer(null);
   else if (t.dataset.editPlayer) openPlayer(t.dataset.editPlayer);
   else if (t.dataset.restorePlayer) restore(t.dataset.restorePlayer);
-  else if (t.hasAttribute('data-add-line')) openLine(null);
-  else if (t.dataset.editLine) openLine(t.dataset.editLine);
   else if (t.dataset.match) matchAction(t.dataset.match, t.dataset.value);
 });
 
@@ -915,95 +904,6 @@ function deletePlayer() {
   $('#dlgPlayer').close();
   toast(result === 'archived' ? p.name + ' är arkiverad.' : p.name + ' är borttagen.');
 }
-
-/* ---------- Dialog: femma ---------- */
-let editingLine = null;
-let linePicked = [];
-
-function openLine(id) {
-  editingLine = id;
-  const l = id ? Core.getLine(state, id) : null;
-  $('#lineTitle').textContent = l ? 'Ändra femma' : 'Ny femma';
-  $('#lName').value = l ? l.name : 'Femma ' + (state.lines.length + 1);
-  linePicked = l ? l.playerIds.slice() : [];
-  lineShowOthers = false;
-  $('#lError').textContent = '';
-  $('#lineFoot').innerHTML = (l ? '<button type="button" class="btn danger" data-act="delete">Ta bort</button>' : '') +
-    '<button type="button" class="btn" data-act="cancel">Avbryt</button>' +
-    '<button type="submit" class="btn primary">Spara</button>';
-  renderLinePick();
-  $('#dlgLine').showModal();
-}
-
-/* Vilken annan femma en spelare redan ingår i, eller ''. */
-function otherLineOf(playerId) {
-  const l = state.lines.find((x) => x.id !== editingLine && x.playerIds.includes(playerId));
-  return l ? l.name : '';
-}
-
-/* Spelare som redan ingår i en annan femma döljs i en hopfälld del.
- * Väljs en spelare därifrån flyttas den hit när femman sparas. */
-let lineShowOthers = false;
-
-function pickButton(p, note, picked) {
-  return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + picked.includes(p.id) + '">' +
-    '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
-    '<span class="nm">' + esc(shownName(p)) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
-}
-
-function renderLinePick() {
-  const outfield = Core.sortedPlayers(state).filter((p) => p.role === 'ute');
-  const free = outfield.filter((p) => !otherLineOf(p.id));
-  const taken = outfield.filter((p) => otherLineOf(p.id));
-  let h = free.length
-    ? '<div class="pick-grid">' + free.map((p) => pickButton(p, '', linePicked)).join('') + '</div>'
-    : '<p class="hint">Alla utespelare ingår redan i en femma.</p>';
-  if (taken.length) {
-    h += '<details class="others"' + (lineShowOthers ? ' open' : '') + '><summary>Flytta hit från en annan femma (' + taken.length + ')</summary>' +
-      '<div class="pick-grid">' + taken.map((p) => pickButton(p, 'Flyttas från ' + otherLineOf(p.id), linePicked)).join('') + '</div></details>';
-  }
-  $('#linePick').innerHTML = h;
-  const det = $('#linePick details');
-  if (det) det.addEventListener('toggle', () => { lineShowOthers = det.open; });
-  $('#lineCount').textContent = linePicked.length + ' av ' + Core.LINE_SIZE;
-}
-
-$('#linePick').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-pick]');
-  if (!b) return;
-  const id = b.dataset.pick;
-  $('#lError').textContent = '';
-  if (linePicked.includes(id)) linePicked = linePicked.filter((x) => x !== id);
-  else if (linePicked.length >= Core.LINE_SIZE) { $('#lError').textContent = 'En femma har högst 5 spelare. Ta bort någon först.'; return; }
-  else linePicked.push(id);
-  renderLinePick();
-});
-
-$('#lineFoot').addEventListener('click', (e) => {
-  const act = e.target.closest('button') && e.target.closest('button').dataset.act;
-  if (act === 'cancel') $('#dlgLine').close();
-  if (act === 'delete') {
-    const l = Core.getLine(state, editingLine);
-    if (l && confirm('Ta bort ' + l.name + '? Spelarna finns kvar i truppen.')) {
-      Core.removeLine(state, l.id);
-      persist(); render();
-      $('#dlgLine').close();
-    }
-  }
-});
-
-$('#formLine').addEventListener('submit', (e) => {
-  e.preventDefault();
-  try {
-    const fields = { name: $('#lName').value, playerIds: linePicked };
-    if (editingLine) Core.updateLine(state, editingLine, fields);
-    else Core.addLine(state, fields);
-    persist(); render();
-    $('#dlgLine').close();
-  } catch (err) {
-    $('#lError').textContent = err.message;
-  }
-});
 
 /* ================= Match ================= */
 const KIND_LABELS = { goal: 'Mål', on: 'På mål', off: 'Miss' };   /* Miss = utanför, över eller täckt */
@@ -1209,7 +1109,9 @@ function renderLive(m) {
     return '<button class="big ' + kind + ' ' + team + (shots ? '' : ' solo') + '" data-match="' + kind + '" data-value="' + team + '" aria-label="' + esc(label) + '">' +
       (kind === 'goal' ? '' : '<span class="cnt">' + count + '</span>') + '<span>' + KIND_LABELS[kind] + '</span></button>';
   };
-  return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><button class="btn link" data-match="edit">Ändra</button></div>' +
+  return '<div class="live-head"><h2>Mot ' + esc(m.opponent) + '</h2><div class="live-links">' +
+    (Core.tracksPlayers(m) ? '<button class="btn link" data-match="lines">Femmor</button>' : '') +
+    '<button class="btn link" data-match="edit">Ändra</button></div></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
     (shots ? '<div class="shots-total"><span>' + shotText(s.onTargetFor.total, s.shotsFor.total) + '</span><span>' +
       shotText(s.onTargetAgainst.total, s.shotsAgainst.total) + '</span></div>' : '<div class="report-date">Skott förs inte i den här matchen</div>') +
@@ -1261,7 +1163,8 @@ function matchAction(act, value) {
     m.finished = false;
     persist();
     return setTab('match');
-  } else if (act === 'edit') return openMatch(m);
+  } else if (act === 'lines') return openLines(m);
+  else if (act === 'edit') return openMatch(m);
   else if (act === 'goal') return openGoal(m, value);
   else if (act === 'on' || act === 'off') {
     Core.addEvent(state, m, { type: 'shot', team: value, onTarget: act === 'on' });
@@ -1283,6 +1186,12 @@ function matchAction(act, value) {
 }
 
 /* ---------- Dialog: ny match / ändra match ---------- */
+function pickButton(p, note, picked) {
+  return '<button type="button" class="pick" data-pick="' + p.id + '" aria-pressed="' + picked.includes(p.id) + '">' +
+    '<span class="n">' + (p.number != null ? p.number : '–') + '</span>' +
+    '<span class="nm">' + esc(shownName(p)) + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></button>';
+}
+
 let editingMatch = null;
 let matchPicked = [];
 let matchType = 'serie';
@@ -1367,13 +1276,105 @@ $('#formMatch').addEventListener('submit', (e) => {
   const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, type: matchType, track: matchTrack, rosterIds: matchPicked };
   try {
     if (editingMatch) Core.updateMatch(state, editingMatch, fields);
-    else Core.createMatch(state, fields);
+    const created = editingMatch ? null : Core.createMatch(state, fields);
     persist(); render();
     $('#dlgMatch').close();
     window.scrollTo(0, 0);
+    /* Femmorna stäms av före start, så att "Välj hela" stämmer från första målet. */
+    if (created && Core.tracksPlayers(created)) openLines(created);
   } catch (err) {
     $('#mError').textContent = err.message;
   }
+});
+
+/* ---------- Dialog: matchens femmor ---------- */
+/* Två tryck räcker: först en spelare, sedan den som ska byta plats eller en tom plats.
+ * picked är { playerId } eller { lineId } (en tom plats). Inget sparas förrän man trycker på Spara. */
+let lineEdit = null;   /* { match, lines, picked } */
+
+function outfieldOf(match) {
+  return Core.sortedPlayers(state, { includeArchived: true }).filter((p) => p.role !== 'mv' && match.rosterIds.includes(p.id));
+}
+/* Nummerordning när dialogen öppnas. Sedan ligger alla kvar på sin plats medan man byter. */
+function inOrder(match, lines) {
+  const order = outfieldOf(match).map((p) => p.id);
+  return lines.map((l) => Object.assign({}, l, { playerIds: l.playerIds.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b)) }));
+}
+
+function openLines(match) {
+  lineEdit = { match, lines: inOrder(match, Core.matchLines(state, match)), picked: null };
+  /* Inga femmor än: börja direkt med att fylla den första. */
+  if (!lineEdit.lines.length) {
+    lineEdit.lines = Core.addMatchLine([]);
+    lineEdit.picked = { lineId: lineEdit.lines[0].id };
+  }
+  renderLines();
+  $('#dlgLines').showModal();
+  $('#dlgLines .sheet-body').scrollTop = 0;
+}
+
+function renderLines() {
+  const { match, lines, picked } = lineEdit;
+  const players = outfieldOf(match);
+  const lineOf = (id) => lines.find((l) => l.playerIds.includes(id));
+  const tile = (p) => '<button type="button" class="ice" data-player="' + p.id + '" aria-pressed="' + !!(picked && picked.playerId === p.id) + '"><b>' +
+    (p.number != null ? p.number : '–') + '</b><span>' + esc(shownName(p)) + '</span></button>';
+  let h = lines.map((l) => {
+    const free = Core.LINE_SIZE - l.playerIds.length;
+    const on = !!(picked && picked.lineId === l.id);
+    return '<div class="ice-group"><div class="ice-head"><span>' + esc(l.name) + '</span><span class="hint">' + (free ? l.playerIds.length + ' av ' + Core.LINE_SIZE : '') + '</span></div><div class="ice-row">' +
+      l.playerIds.map((id) => tile(players.find((p) => p.id === id))).join('') +
+      Array.from({ length: free }, (_, i) => '<button type="button" class="ice free" data-slot="' + l.id + '" aria-label="Tom plats i ' + esc(l.name) +
+        '" aria-pressed="' + (on && i === 0) + '"><b>+</b></button>').join('') + '</div></div>';
+  }).join('');
+  const rest = players.filter((p) => !lineOf(p.id));
+  const canDrop = picked && picked.playerId && lineOf(picked.playerId);
+  h += '<div class="ice-group"><div class="ice-head"><span>Utan femma</span>' + (canDrop ? '<button type="button" class="btn link" data-drop>Flytta hit</button>' : '') + '</div>' +
+    (rest.length ? '<div class="ice-row">' + rest.map(tile).join('') + '</div>' : '<p class="hint">Alla är med i en femma.</p>') + '</div>';
+  $('#xRows').innerHTML = h;
+  const who = picked && picked.playerId && players.find((p) => p.id === picked.playerId);
+  $('#xHint').textContent = who ? playerLabel(who) + ' är vald. Tryck på den som ska byta plats, eller på en tom plats.'
+    : picked ? 'Tryck på spelaren som ska in i ' + lines.find((l) => l.id === picked.lineId).name + '.'
+    : 'Byt plats på två spelare genom att trycka på dem.';
+}
+
+$('#xRows').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const { lines, picked } = lineEdit;
+  const id = b.dataset.player, slot = b.dataset.slot;
+  const lineOf = (x) => lines.find((l) => l.playerIds.includes(x));
+  const move = (who, target) => { lineEdit.lines = Core.movePlayer(lines, who, target); lineEdit.picked = null; };
+  if (b.hasAttribute('data-drop')) move(picked.playerId, null);
+  else if (slot) {
+    if (picked && picked.playerId) {
+      if (lineOf(picked.playerId) && lineOf(picked.playerId).id === slot) lineEdit.picked = null;
+      else move(picked.playerId, { lineId: slot });
+    } else lineEdit.picked = picked && picked.lineId === slot ? null : { lineId: slot };
+  } else if (picked && picked.lineId) {
+    if (lineOf(id) && lineOf(id).id === picked.lineId) lineEdit.picked = { playerId: id };
+    else {
+      move(id, { lineId: picked.lineId });
+      /* Fortsätt fylla samma femma tills den är full. */
+      if (lineEdit.lines.find((l) => l.id === picked.lineId).playerIds.length < Core.LINE_SIZE) lineEdit.picked = picked;
+    }
+  } else if (!picked) lineEdit.picked = { playerId: id };
+  else if (picked.playerId === id) lineEdit.picked = null;
+  else if (lineOf(id) === lineOf(picked.playerId)) lineEdit.picked = { playerId: id };   /* samma femma, inget att byta */
+  else move(picked.playerId, { playerId: id });
+  renderLines();
+});
+$('#xAdd').addEventListener('click', () => {
+  lineEdit.lines = Core.addMatchLine(lineEdit.lines);
+  lineEdit.picked = { lineId: lineEdit.lines[lineEdit.lines.length - 1].id };
+  renderLines();
+});
+$('#xCancel').addEventListener('click', () => $('#dlgLines').close());
+$('#xSave').addEventListener('click', () => {
+  Core.setMatchLines(state, lineEdit.match, lineEdit.lines);
+  persist(); render();
+  $('#dlgLines').close();
+  toast('Femmorna är sparade.');
 });
 
 /* ---------- Dialog: mål ---------- */

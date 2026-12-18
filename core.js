@@ -208,6 +208,8 @@
     return state.lines.find((l) => l.playerIds.includes(playerId)) || null;
   }
 
+  /* Truppens femmor (state.lines) går inte längre att ändra i appen. Femmor hör till matchen, se match.lines.
+   * De som lades in tidigare används som förslag i den första matchen och i äldre matcher. */
   function addLine(state, { name, playerIds }) {
     const line = {
       id: uid(),
@@ -255,8 +257,64 @@
     return { opponent: name, date: date || todayISO(), type, track, rosterIds: ids };
   }
 
+  /* ---------- Matchens femmor ----------
+   * Varje match har egna femmor (match.lines), så att de kan ändras utan att truppen eller andra
+   * matcher påverkas. Saknas de, som i äldre matcher, gäller truppens femmor. */
+
+  /* Kopia med bara de utespelare som finns i matchtruppen. Femmor som blir tomma utelämnas. */
+  function linesForRoster(state, lines, rosterIds) {
+    const ok = (id) => { const p = getPlayer(state, id); return rosterIds.includes(id) && p && p.role !== 'mv'; };
+    return lines.map((l) => ({ id: l.id, name: l.name, playerIds: l.playerIds.filter(ok) })).filter((l) => l.playerIds.length);
+  }
+
+  function matchLines(state, match) {
+    return linesForRoster(state, match.lines || state.lines, match.rosterIds);
+  }
+
+  /* Förslag till en ny match: femmorna från den senaste matchen som har egna, annars truppens. */
+  function suggestLines(state, rosterIds) {
+    const prev = state.matches.filter((m) => m.lines && m.lines.length)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt)).pop();
+    const fromPrev = prev ? linesForRoster(state, prev.lines, rosterIds) : [];
+    return fromPrev.length ? fromPrev : linesForRoster(state, state.lines, rosterIds);
+  }
+
+  /* Flyttar en spelare och returnerar nya femmor. target är
+   *   { playerId }: byt plats med den spelaren, som kan vara utan femma
+   *   { lineId }:   till en tom plats i femman
+   *   null:         ut ur sin femma */
+  function movePlayer(lines, playerId, target) {
+    const next = lines.map((l) => Object.assign({}, l, { playerIds: l.playerIds.slice() }));
+    if (target && target.playerId) {
+      for (const l of next) {
+        l.playerIds = l.playerIds.map((id) => (id === playerId ? target.playerId : id === target.playerId ? playerId : id));
+      }
+      return next;
+    }
+    const to = target && next.find((l) => l.id === target.lineId);
+    if (to && !to.playerIds.includes(playerId) && to.playerIds.length >= LINE_SIZE) throw new Error('Femman är full.');
+    for (const l of next) l.playerIds = l.playerIds.filter((id) => id !== playerId);
+    if (to) to.playerIds.push(playerId);
+    return next;
+  }
+
+  /* En ny tom femma med första lediga namn, "Femma 1", "Femma 2" ... */
+  function addMatchLine(lines) {
+    let n = 1;
+    while (lines.some((l) => l.name === 'Femma ' + n)) n++;
+    return lines.concat({ id: uid(), name: 'Femma ' + n, playerIds: [] });
+  }
+
+  function setMatchLines(state, match, lines) {
+    const all = lines.flatMap((l) => l.playerIds);
+    if (new Set(all).size !== all.length) throw new Error('En spelare kan bara ingå i en femma.');
+    if (lines.some((l) => l.playerIds.length > LINE_SIZE)) throw new Error('En femma kan ha högst ' + LINE_SIZE + ' spelare.');
+    match.lines = linesForRoster(state, lines, match.rosterIds);
+  }
+
   function createMatch(state, fields) {
     const checked = checkMatch(state, fields);
+    const lines = suggestLines(state, checked.rosterIds);
     const match = {
       id: uid(),
       date: checked.date,
@@ -269,6 +327,7 @@
       finished: false,
       createdAt: Date.now(),
     };
+    if (lines.length) match.lines = lines;
     state.matches.push(match);
     return match;
   }
@@ -285,7 +344,9 @@
       const gone = (e.onIce || []).find((id) => !checked.rosterIds.includes(id));
       if (gone) throw new Error(getPlayer(state, gone).name + ' är registrerad vid ett mål och kan inte tas bort ur matchtruppen.');
     }
-    return Object.assign(match, checked);
+    Object.assign(match, checked);
+    if (match.lines) match.lines = linesForRoster(state, match.lines, match.rosterIds);
+    return match;
   }
 
   function removeMatch(state, id) {
@@ -301,8 +362,9 @@
   function rosterGroups(state, match) {
     const out = sortedPlayers(state, { includeArchived: true })
       .filter((p) => p.role !== 'mv' && match.rosterIds.includes(p.id));
-    const groups = state.lines.map((l) => ({ lineId: l.id, name: l.name, players: out.filter((p) => lineOfPlayer(state, p.id) === l) }));
-    groups.push({ lineId: null, name: 'Utan femma', players: out.filter((p) => !lineOfPlayer(state, p.id)) });
+    const lines = matchLines(state, match);
+    const groups = lines.map((l) => ({ lineId: l.id, name: l.name, players: out.filter((p) => l.playerIds.includes(p.id)) }));
+    groups.push({ lineId: null, name: 'Utan femma', players: out.filter((p) => !lines.some((l) => l.playerIds.includes(p.id))) });
     return groups.filter((g) => g.players.length);
   }
 
@@ -741,6 +803,7 @@
     }
     match.rosterIds = match.rosterIds.map((id) => ids[id]);
     for (const e of match.events) if (e.onIce) e.onIce = e.onIce.map((id) => ids[id]);
+    for (const l of match.lines || []) l.playerIds = l.playerIds.map((id) => ids[id]);
     match.finished = true;
     const i = next.matches.findIndex((m) => m.id === match.id);
     const replaced = i === -1 ? null : next.matches[i];
@@ -773,6 +836,8 @@
     for (const m of d.matches) {
       ok(isObj(m) && isId(m.id) && isText(m.opponent) && /^\d{4}-\d\d-\d\d$/.test(m.date) && areKnown(m.rosterIds));
       ok(PERIODS.includes(m.period) && Array.isArray(m.events));
+      ok(m.lines === undefined || (Array.isArray(m.lines) && m.lines.every((l) => isObj(l) && isId(l.id) && isText(l.name) &&
+        areKnown(l.playerIds) && l.playerIds.every((id) => m.rosterIds.includes(id)))));
       for (const e of m.events) {
         ok(isObj(e) && isId(e.id) && ['goal', 'shot'].includes(e.type) && ['for', 'against'].includes(e.team) && PERIODS.includes(e.period));
         ok(e.type !== 'goal' || STRENGTHS.includes(e.strength));
@@ -830,7 +895,7 @@
     defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
-    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
+    createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, linesForRoster, matchLines, movePlayer, addMatchLine, setMatchLines, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
     matchText, seasonText, seasonCsv, createBackup, backupName, readBackup, createMatchFile, matchFileName, importMatch,
     normalize, load, save,

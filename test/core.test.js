@@ -661,6 +661,54 @@ test('ångra hoppar över skott som inte förs', () => {
   assert.equal(m.events.length, 1);
 });
 
+test('femmor per match: egna, ärvs till nästa match, truppen och gamla matcher orörda', () => {
+  const s = Core.emptyState();
+  const ids = [];
+  for (let i = 1; i <= 12; i++) ids.push(Core.addPlayer(s, { name: 'S' + i, number: i }).id);
+  Core.addLine(s, { name: 'Ettan', playerIds: ids.slice(0, 5) });
+  Core.addLine(s, { name: 'Tvåan', playerIds: ids.slice(5, 10) });
+  const squad = JSON.stringify(s.lines);
+  const a = Core.createMatch(s, { opponent: 'A', rosterIds: ids });
+  assert.deepEqual(a.lines.map((l) => l.playerIds), [ids.slice(0, 5), ids.slice(5, 10)]);
+
+  let lines = Core.movePlayer(a.lines, ids[0], { playerId: ids[5] });      /* mellan femmor */
+  lines = Core.movePlayer(lines, ids[1], { playerId: ids[10] });          /* mot en utan femma */
+  assert.deepEqual(lines.map((l) => l.playerIds), [[ids[5], ids[10], ids[2], ids[3], ids[4]], [ids[0], ids[6], ids[7], ids[8], ids[9]]]);
+  assert.throws(() => Core.movePlayer(lines, ids[1], { lineId: lines[0].id }), /full/);
+  lines = Core.movePlayer(lines, ids[4], null);
+  lines = Core.movePlayer(lines, ids[1], { lineId: lines[0].id });
+  assert.deepEqual(lines[0].playerIds, [ids[5], ids[10], ids[2], ids[3], ids[1]]);
+  assert.equal(a.lines[0].playerIds[0], ids[0]);   /* originalet ändras inte */
+  Core.setMatchLines(s, a, Core.addMatchLine(lines));
+  assert.equal(a.lines.length, 2);                 /* tomma femmor sparas inte */
+  assert.equal(JSON.stringify(s.lines), squad);
+  assert.deepEqual(Core.rosterGroups(s, a).map((g) => [g.name, g.players.length]), [['Ettan', 5], ['Tvåan', 5], ['Utan femma', 2]]);
+  a.finished = true;
+
+  const b = Core.createMatch(s, { opponent: 'B', rosterIds: ids.filter((id) => id !== ids[5]) });
+  assert.deepEqual(b.lines[0].playerIds, [ids[10], ids[2], ids[3], ids[1]]);
+  Core.updateMatch(s, b, { rosterIds: b.rosterIds.filter((id) => id !== ids[10]) });
+  assert.deepEqual(b.lines[0].playerIds, [ids[2], ids[3], ids[1]]);
+  assert.equal(a.lines[0].playerIds.length, 5);
+  assert.throws(() => Core.setMatchLines(s, b, [{ id: 'x', name: 'x', playerIds: [ids[1]] }, { id: 'y', name: 'y', playerIds: [ids[1]] }]));
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+  const bad = JSON.parse(Core.createBackup(s));
+  bad.data.matches[0].lines[0].playerIds.push('finnsinte');
+  assert.throws(() => Core.readBackup(JSON.stringify(bad)), /skadad/);
+});
+
+test('femmor per match: äldre matcher använder truppens, matchfil kopplar om spelarna', () => {
+  const s = Core.emptyState(), other = Core.emptyState();
+  const ids = ['A', 'B', 'C'].map((name) => Core.addPlayer(s, { name }).id);
+  const own = ['A', 'B', 'C'].map((name) => Core.addPlayer(other, { name }).id);
+  Core.addLine(s, { name: 'Ettan', playerIds: ids });
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: ids });
+  const r = Core.importMatch(other, Core.readBackup(Core.createMatchFile(s, m)).state);
+  assert.deepEqual(r.match.lines[0].playerIds, own);
+  delete m.lines;
+  assert.equal(Core.rosterGroups(s, m)[0].name, 'Ettan');
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html och sw.js är märkta med rätt version', () => {
   const fs = require('fs'), path = require('path');
