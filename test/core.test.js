@@ -460,9 +460,9 @@ test('mål per spelform och säsong per period', () => {
   const m2 = Core.createMatch(s, { opponent: 'X', rosterIds: m.rosterIds });
   Core.addEvent(s, m2, { type: 'goal', team: 'for', strength: 'lika', onIce: L1, period: 3 });
   Core.addEvent(s, m2, { type: 'shot', team: 'against', onTarget: false, period: 3 });
-  assert.deepEqual(Core.matchSummary(s, m).strengthGoals, { lika: { for: 0, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
+  assert.deepEqual(Core.matchSummary(s, m).strengthGoals, { lika: { for: 0, against: 0 }, '6mot5': { for: 0, against: 0 }, '5mot6': { for: 0, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
   const r = Core.seasonSummary(s);
-  assert.deepEqual(r.strengthGoals, { lika: { for: 1, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
+  assert.deepEqual(r.strengthGoals, { lika: { for: 1, against: 0 }, '6mot5': { for: 0, against: 0 }, '5mot6': { for: 0, against: 0 }, pp: { for: 1, against: 0 }, bp: { for: 0, against: 1 } });
   assert.deepEqual(r.perPeriod[3], { goalsFor: 1, goalsAgainst: 1, onTargetFor: 1, onTargetAgainst: 1, shotsFor: 1, shotsAgainst: 2 });
   assert.equal(r.perPeriod[4].shotsFor, 0);
 });
@@ -795,6 +795,41 @@ test('spelarsida: match för match, senaste först, samma summa som säsongen', 
     assert.equal(x.matches.length, x.total.games);
   }
   assert.equal(Core.playerSeason(s, 'finnsinte').total, null);
+});
+
+test('6 mot 5 och 5 mot 6 ger plus/minus och räknas som egna spelformer', () => {
+  const s = Core.emptyState();
+  const ids = ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => Core.addPlayer(s, { name }).id);
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: ids });
+  const goal = (team, strength, onIce) => Core.addEvent(s, m, { type: 'goal', team, strength, onIce });
+  goal('for', 'lika', ids.slice(0, 5));
+  goal('for', '6mot5', ids);
+  goal('against', '6mot5', ids);
+  goal('for', '5mot6', ids.slice(0, 5));
+  const later = goal('against', '5mot6', null);
+  let r = Core.matchSummary(s, m);
+  assert.deepEqual(r.plusMinus[ids[0]], { plus: 3, minus: 1, net: 2 });
+  assert.deepEqual(r.plusMinus[ids[5]], { plus: 1, minus: 1, net: 0 });
+  assert.deepEqual(r.strengthGoals['6mot5'], { for: 1, against: 1 });
+  assert.deepEqual(r.strengthGoals['5mot6'], { for: 1, against: 1 });
+  assert.deepEqual(Core.goalsMissingPlayers(m), [later]);
+  assert.deepEqual(Core.suggestOnIce(m), ids.slice(0, 5));   /* inte de sex från 6 mot 5 */
+  assert.match(Core.matchText(s, m), /6 mot 5/);
+  assert.throws(() => goal('for', '6mot5', ids.slice(0, 2)), /Välj 3–6/);
+  Core.updateEvent(s, m, later.id, { strength: 'pp' });
+  assert.equal(Core.goalsMissingPlayers(m).length, 0);
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+  m.finished = true;
+  r = Core.selectedSeason(s);
+  assert.deepEqual(r.strengthGoals['6mot5'], { for: 1, against: 1 });
+});
+
+test('säkerhetskopia från förra versionen går att läsa in', () => {
+  const s = Core.emptyState();
+  Core.addPlayer(s, { name: 'A' });
+  const old = JSON.parse(Core.createBackup(s));
+  old.data.schema = 1;
+  assert.deepEqual(Core.readBackup(JSON.stringify(old)).state, s);
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */

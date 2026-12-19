@@ -201,7 +201,7 @@
   #xHint{min-height:2.7em}
   .live-links{display:flex;gap:18px;flex:none}
   #mType button{padding:12px 4px}
-  #gStrength button{padding:7px 4px}
+  #gStrength button{padding:5px 2px}
   #gStrength button small{display:block;font-weight:400;font-size:12px}
 
   /* ---------- Matchrapport (paus och efter match) ---------- */
@@ -404,7 +404,7 @@
           <li><b>Hinner du inte allt?</b> Välj under <b>Vad ska föras?</b> om du bara för plus/minus eller bara skott. Målen registreras alltid. Du kan byta mitt i matchen med <b>Ändra</b>.</li>
           <li><b>Stäm av femmorna</b> som visas när matchen startar. Tryck på två spelare för att byta plats på dem, eller på en spelare och en tom plats. Möbleras det om under matchen trycker du på <b>Femmor</b> högst upp.</li>
           <li><b>Skott:</b> tryck på <b>På mål</b> eller <b>Miss</b> för rätt lag. Vi är blå, motståndaren är röd.</li>
-          <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj Lika, PP eller BP, och vid Lika vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
+          <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj spelform, och vid Lika, 6 mot 5 och 5 mot 6 vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
           <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
           <li><b>Byt period</b> med P1, P2, P3 och FL (förlängning) när en ny period börjar. Glömde du? Tryck på <b>Glömt byta period?</b> längst ner, så flyttas det som hamnat fel.</li>
           <li><b>Tryckte du fel?</b> <b>Ångra</b> tar bort det senaste. Du kan trycka flera gånger.</li>
@@ -416,13 +416,15 @@
         <ul>
           <li><b>På mål:</b> skott som målvakten räddar, eller som går i mål.</li>
           <li><b>Miss:</b> skott som går utanför eller över, eller som täcks av en utespelare.</li>
-          <li><b>Lika:</b> inget lag har färre spelare på grund av utvisning. Det gäller även med tom kasse och vid 4 mot 4 eller 3 mot 3.</li>
+          <li><b>Lika:</b> inget lag har färre spelare på grund av utvisning. Det gäller även vid 4 mot 4 eller 3 mot 3.</li>
+          <li><b>6 mot 5:</b> vi har tagit ut målvakten och spelar med en extra utespelare.</li>
+          <li><b>5 mot 6:</b> motståndarna har tagit ut sin målvakt.</li>
           <li><b>PP</b> (powerplay): vi är fler på grund av utvisning.</li>
           <li><b>BP</b> (boxplay): vi är färre på grund av utvisning.</li>
         </ul>
-        <p>PP och BP ses alltid från vårt lag. Gör motståndaren mål när vi är utvisade är det alltså BP.</p>
+        <p>Spelformen ses alltid från vårt lag. Gör motståndaren mål när vi är utvisade är det alltså BP. Är någon utvisad samtidigt som en målvakt är uttagen gäller PP eller BP.</p>
         <h4>Plus/minus</h4>
-        <p>Utespelarna som är inne får plus när vi gör mål och minus när vi släpper in mål, men bara i Lika. Mål i PP och BP räknas i resultatet men ger inget plus/minus. Målvakter ingår aldrig.</p>
+        <p>Utespelarna som är inne får plus när vi gör mål och minus när vi släpper in mål, i Lika, 6 mot 5 och 5 mot 6. Mål i PP och BP räknas i resultatet men ger inget plus/minus. Målvakter ingår aldrig.</p>
       </details>
       <details><summary>I pausen och efter matchen</summary>
         <ul>
@@ -545,10 +547,16 @@
         <div class="seg" id="gTeam"></div>
         <div class="seg" id="gPeriod"></div>
       </div>
-      <div class="seg" id="gStrength">
-        <button type="button" data-strength="lika">Lika<small>ingen utvisning</small></button>
-        <button type="button" data-strength="pp">PP<small>vi är fler</small></button>
-        <button type="button" data-strength="bp">BP<small>vi är färre</small></button>
+      <div id="gStrength">
+        <div class="seg">
+          <button type="button" data-strength="lika">Lika<small>ingen utvisning</small></button>
+          <button type="button" data-strength="6mot5">6 mot 5<small>vår målvakt ute</small></button>
+          <button type="button" data-strength="5mot6">5 mot 6<small>deras målvakt ute</small></button>
+        </div>
+        <div class="seg">
+          <button type="button" data-strength="pp">PP<small>de har utvisning</small></button>
+          <button type="button" data-strength="bp">BP<small>vi har utvisning</small></button>
+        </div>
       </div>
       <div id="gPick"></div>
     </div>
@@ -595,7 +603,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=ba52d801"></script>
+<script src="core.js?v=e1e56fa2"></script>
 <script>
 'use strict';
 
@@ -1077,7 +1085,7 @@ function renderReport(m) {
     '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
     missingButton(m) + '<div class="card">' + goalRows(m) + '</div>' +
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
-    (Core.tracksPlayers(m) ? '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
+    (Core.tracksPlayers(m) ? '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Mål i PP och BP räknas inte</span></div>' +
       '<div class="card">' + plusMinusTable(s.plusMinus) + '</div></section>' : '') +
     (m.finished
       ? '<div class="btn-pair"><button class="btn primary block" data-match="share">Dela som text</button>' +
@@ -1117,7 +1125,7 @@ function goalRows(m) {
     const names = players.filter((p) => tracked && (e.onIce || []).includes(p.id)).map(playerLabel);
     return '<button class="row" data-match="editgoal" data-value="' + esc(e.id) + '"><span class="goal-score ' + e.team + '">' + goalsFor + '–' + goalsAgainst +
       '</span><span class="main"><span class="title">' + esc(teamName(m, e.team)) + '</span><div class="sub">' + Core.PERIOD_SHORT[e.period] + ' · ' +
-      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : e.strength === 'lika' && tracked ? '<span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button>';
+      Core.STRENGTH_LABELS[e.strength] + (names.length ? ' · ' + esc(names.join(', ')) : Core.givesPlusMinus(e.strength) && tracked ? '<span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button>';
   }).join('');
 }
 
@@ -1592,7 +1600,7 @@ function openGoal(match, team, { event, fix } = {}) {
 
 function renderGoal() {
   const tracked = Core.tracksPlayers(goal.match);
-  const even = goal.strength === 'lika' && tracked;
+  const even = Core.givesPlusMinus(goal.strength) && tracked;
   if (goal.fix) {
     $('#gTeam').innerHTML = ['for', 'against'].map((t) => '<button type="button" data-team="' + t + '" aria-pressed="' + (t === goal.team) + '">' +
       esc(teamName(goal.match, t)) + '</button>').join('');
@@ -1602,7 +1610,7 @@ function renderGoal() {
   $('#gError').textContent = '';
   /* Ett mål som redan har spelare kan inte tömmas av misstag. */
   $('#gLater').hidden = !even || !!(goal.event && goal.event.onIce);
-  $('#gCount').textContent = even ? goal.onIce.length + ' inne' : '';
+  $('#gCount').textContent = even ? goal.onIce.length + (goal.strength === '6mot5' ? ' av 6' : '') + ' inne' : '';
   if (!even) {
     $('#gPick').innerHTML = '<p class="hint">' + (tracked ? 'Målet räknas, men påverkar inte plus/minus.' : 'Plus/minus förs inte i den här matchen.') + ' Inga spelare behöver väljas.</p>';
     return;
@@ -1701,6 +1709,8 @@ function extraSection(opponent, v) {
     box(Core.scoringPercent(v.shotGoalsFor, v.onTargetFor), 'Effektivitet', 'mål per skott på mål') + '</div></div></section>') +
     '<section><div class="sec-head"><h2>Mål per spelform</h2></div><div class="card">' + teamTable(opponent, [
       ['Lika', g.lika.for, g.lika.against],
+      ['6 mot 5', g['6mot5'].for, g['6mot5'].against],
+      ['5 mot 6', g['5mot6'].for, g['5mot6'].against],
       ['Vårt PP', g.pp.for, g.pp.against],
       ['Vårt BP', g.bp.for, g.bp.against],
     ]) + '</div></section>';

@@ -9,7 +9,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const SCHEMA_VERSION = 1;
+  /* 2: spelformerna 6 mot 5 och 5 mot 6. En app med äldre version ber då om uppdatering när filen läses in. */
+  const SCHEMA_VERSION = 2;
   const STORAGE_KEY = 'innebandy-statistik';
 
   /* Perioder: 1–3 är ordinarie, 4 är förlängning. */
@@ -20,11 +21,14 @@
   /* Så många minuter utan registrering krävs för att det ska se ut som en periodpaus. */
   const MIN_BREAK = 5;
 
-  /* Spelform vid mål. Bara 'lika' påverkar plus/minus.
+  /* Spelform vid mål, alltid sett från vårt lag. Allt utom PP och BP påverkar plus/minus.
+   * '6mot5' = vi har tagit ut målvakten, '5mot6' = motståndarna har gjort det.
+   * Äldre matcher kan ha sådana mål registrerade som 'lika'.
    * 'lika' = ingen av lagen har färre spelare på grund av utvisning.
    * Det gäller även 6 mot 5 / 5 mot 6 (tom kasse), 4 mot 4 och 3 mot 3. */
-  const STRENGTHS = ['lika', 'pp', 'bp'];
-  const STRENGTH_LABELS = { lika: 'Lika', pp: 'PP', bp: 'BP' };
+  const STRENGTHS = ['lika', '6mot5', '5mot6', 'pp', 'bp'];
+  const STRENGTH_LABELS = { lika: 'Lika', '6mot5': '6 mot 5', '5mot6': '5 mot 6', pp: 'PP', bp: 'BP' };
+  function givesPlusMinus(strength) { return strength !== 'pp' && strength !== 'bp'; }
 
   /* Matchtyp. Matcher sparade före uppdelningen räknas som serie. */
   const MATCH_TYPES = ['serie', 'cup', 'traning'];
@@ -37,7 +41,7 @@
   function tracksShots(match) { return match.track !== 'plusminus'; }
   function tracksPlayers(match) { return match.track !== 'skott'; }
 
-  /* Antal utespelare som får väljas vid ett mål i lika numerär. */
+  /* Antal utespelare som får väljas vid ett mål som ger plus/minus. */
   const MIN_ON_ICE = 3;
   const MAX_ON_ICE = 6;
 
@@ -371,7 +375,7 @@
     return groups.filter((g) => g.players.length);
   }
 
-  /* Kontrollerar vilka som var inne vid ett mål i lika numerär.
+  /* Kontrollerar vilka som var inne vid ett mål som ger plus/minus.
    * Returnerar null om det är giltigt, annars ett felmeddelande. */
   function validateOnIce(state, match, onIce) {
     const ids = Array.from(new Set(onIce || []));
@@ -391,8 +395,8 @@
    *   type:     'goal' eller 'shot'
    *   team:     'for' eller 'against'
    *   onTarget: bara för skott, false = ej på mål (utanför, över eller täckt)
-   *   strength: bara för mål, 'lika' | 'pp' | 'bp'
-   *   onIce:    bara för mål i lika numerär, 3–6 utespelare, eller null = fylls i senare
+   *   strength: bara för mål, se STRENGTHS
+   *   onIce:    bara för mål som ger plus/minus, 3–6 utespelare, eller null = fylls i senare
    *   added:    true = tillagt i efterhand, så klockslaget säger inget om när det hände
    * Ett mål räknas automatiskt även som ett skott på mål i beräkningarna. */
   function addEvent(state, match, { type, team, onTarget, strength, onIce, period, added }) {
@@ -401,9 +405,9 @@
     const ev = { id: uid(), type, team, period: period || match.period, at: Date.now() };
     if (type === 'shot') ev.onTarget = onTarget !== false;
     if (type === 'goal') {
-      if (!STRENGTHS.includes(strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
+      if (!STRENGTHS.includes(strength)) throw new Error('Välj spelform.');
       ev.strength = strength;
-      if (strength === 'lika' && onIce !== null) {
+      if (givesPlusMinus(strength) && onIce !== null) {
         const err = validateOnIce(state, match, onIce);
         if (err) throw new Error(err);
         ev.onIce = Array.from(new Set(onIce));
@@ -414,11 +418,11 @@
     return ev;
   }
 
-  /* Målen i lika numerär där det inte är ifyllt vilka som var inne.
+  /* Målen som ger plus/minus där det inte är ifyllt vilka som var inne.
    * De räknas som mål och skott men ger inget plus/minus förrän spelarna är ifyllda. */
   function goalsMissingPlayers(match) {
     if (!tracksPlayers(match)) return [];
-    return goalList(match).map((g) => g.event).filter((e) => e.strength === 'lika' && !e.onIce);
+    return goalList(match).map((g) => g.event).filter((e) => givesPlusMinus(e.strength) && !e.onIce);
   }
 
   /* Senaste registreringen som syns i matchvyn: skott hoppas över när de inte förs. */
@@ -513,8 +517,8 @@
     if (next.team !== 'for' && next.team !== 'against') throw new Error('Okänt lag.');
     if (!PERIODS.includes(next.period)) throw new Error('Okänd period.');
     if (next.type === 'goal') {
-      if (!STRENGTHS.includes(next.strength)) throw new Error('Välj spelform (Lika, PP eller BP).');
-      if (next.strength === 'lika' && next.onIce !== null) {
+      if (!STRENGTHS.includes(next.strength)) throw new Error('Välj spelform.');
+      if (givesPlusMinus(next.strength) && next.onIce !== null) {
         const err = validateOnIce(state, match, next.onIce);
         if (err) throw new Error(err);
         next.onIce = Array.from(new Set(next.onIce));
@@ -527,7 +531,7 @@
     return ev;
   }
 
-  /* Förslag på vilka som är inne: femman från förra målet i lika numerär,
+  /* Förslag på vilka som är inne: femman från förra målet i Lika,
    * bara spelare som fortfarande är med i dagens trupp. */
   function suggestOnIce(match) {
     for (let i = match.events.length - 1; i >= 0; i--) {
@@ -600,7 +604,7 @@
       if (e.type !== 'goal') continue;
       bump(isFor ? goalsFor : goalsAgainst, e.period);
       strengthGoals[e.strength][e.team]++;
-      if (!players || e.strength !== 'lika' || !e.onIce) continue;
+      if (!players || !givesPlusMinus(e.strength) || !e.onIce) continue;
       for (const id of e.onIce) {
         const p = getPlayer(state, id);
         if (p && p.role === 'mv') continue;
@@ -759,7 +763,7 @@
     for (const g of goals) {
       const names = all.filter((p) => tracksPlayers(match) && (g.event.onIce || []).includes(p.id)).map((p) => playerLabel(state, p));
       out.push(g.goalsFor + '–' + g.goalsAgainst + ' ' + (g.event.team === 'for' ? us : match.opponent) + ' (' + PERIOD_SHORT[g.event.period] + ', ' +
-        STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : g.event.strength === 'lika' && tracksPlayers(match) ? ', spelare saknas' : ''));
+        STRENGTH_LABELS[g.event.strength] + ')' + (names.length ? ', inne: ' + names.join(', ') : givesPlusMinus(g.event.strength) && tracksPlayers(match) ? ', spelare saknas' : ''));
     }
     if (tracksPlayers(match)) out.push('', 'Plus/minus' + missingText(goalsMissingPlayers(match).length));
     for (const p of plusMinusOrder(state, s.plusMinus)) {
@@ -951,7 +955,7 @@
 
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT, MIN_BREAK,
-    STRENGTHS, STRENGTH_LABELS, MATCH_TYPES, MATCH_TYPE_LABELS, TRACKS, TRACK_LABELS, tracksShots, tracksPlayers, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
+    STRENGTHS, STRENGTH_LABELS, givesPlusMinus, MATCH_TYPES, MATCH_TYPE_LABELS, TRACKS, TRACK_LABELS, tracksShots, tracksPlayers, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
     uid, todayISO, nowText, emptyState,
     defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
