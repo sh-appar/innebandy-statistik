@@ -265,10 +265,16 @@
   .step-team.t-for{color:var(--accent)} .step-team.t-against{color:#b3261e}
   .step-team{font-weight:700;margin:14px 0 2px}
 
-  /* ---------- Glömt byta period ---------- */
-  #dlgMove .sheet-body{display:flex;flex-direction:column}
-  #vList{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:46vh;max-height:46dvh;position:relative}
-  #vList:empty{display:none}
+  .kp .net{width:72px}
+  .pm.season.kp .net{width:66px}
+  .kp td.net{white-space:nowrap}
+
+  /* ---------- Glömt byta period, byta målvakt ---------- */
+  #dlgMove .sheet-body,#dlgKeeper .sheet-body{display:flex;flex-direction:column}
+  #kList .mv .p{max-width:45%;overflow-wrap:anywhere;text-align:right}
+  #kPick{margin-top:0;margin-bottom:8px;flex:none}
+  #vList,#kList{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:46vh;max-height:46dvh;position:relative}
+  #vList:empty,#kList:empty{display:none}
   .mv{
     display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;text-align:left;
     border:0;border-top:1px solid var(--line);border-left:5px solid transparent;background:#fff;
@@ -414,6 +420,7 @@
           <li><b>Mål:</b> tryck på <b>Mål</b> för laget som gjorde det. Välj spelform, och vid Lika, 6 mot 5 och 5 mot 6 vilka av våra utespelare som var inne. <b>Välj hela</b> markerar en hel femma.</li>
           <li><b>Hann du inte se vilka som var inne?</b> Tryck på <b>Fyll i senare</b>. Målet sparas direkt, och en påminnelse ligger kvar tills spelarna är ifyllda.</li>
           <li><b>Byt period</b> med P1, P2, P3 och FL (förlängning) när en ny period börjar. Glömde du? Tryck på <b>Glömt byta period?</b> längst ner, så flyttas det som hamnat fel.</li>
+          <li><b>Två målvakter med?</b> Välj vem som börjar i mål när du skapar matchen. Byter ni trycker du på <b>I mål</b> längst ner. Glömde du trycka kan du välja från vilket skott bytet gällde.</li>
           <li><b>Tryckte du fel?</b> <b>Ångra</b> tar bort det senaste. Du kan trycka flera gånger.</li>
           <li>Tryck på <b>Avsluta match</b> när matchen är slut.</li>
         </ol>
@@ -438,6 +445,7 @@
           <li><b>📊 Pausvy</b> i matchvyn visar skott, mål och plus/minus hittills. Tryck på <b>‹ Till matchen</b> för att gå tillbaka.</li>
           <li>Efter matchen visas samma sida. Du hittar den sedan genom att trycka på matchen under Match eller Säsong.</li>
           <li><b>Rätta ett mål:</b> tryck på målet i listan. Du kan ändra lag, period, spelform och spelare, eller ta bort det.</li>
+          <li><b>Fel målvakt, eller ingen vald:</b> tryck på <b>Välj målvakt</b>. Välj hela matchen eller från vilket skott målvakten stod.</li>
           <li><b>Ett mål saknas:</b> tryck på <b>+ Lägg till mål som saknas</b>.</li>
           <li><b>Fel antal skott:</b> tryck på <b>Rätta skott</b> och använd − och + för rätt period.</li>
           <li><b>Glömde du byta period?</b> Tryck på <b>Glömt byta period?</b> och sedan på det första som hör till nästa period. Det och allt efter flyttas. Klockslag och långa uppehåll visas, så att pausen är lätt att hitta.</li>
@@ -489,7 +497,8 @@
           <li><b>Hemma och borta:</b> tabellen visas när platsen är vald för minst en match. Saknas platsen öppnar du matchen och trycker på <b>Ändra match</b>.</li>
           <li><b>Sortera plus/minus:</b> tryck på en rubrik i tabellen, till exempel Plus. Tryck igen för att vända på ordningen. Det går även i matchrapporten.</li>
           <li><b>En spelares matcher:</b> tryck på spelaren i tabellen Plus/minus, så visas plus/minus match för match. Tryck på en match för att öppna den.</li>
-          <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Den gäller laget, inte en viss målvakt.</li>
+          <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Överst visas den för laget, och i tabellen Målvakter för var och en. Tryck på en målvakt för att se match för match.</li>
+          <li><b>Mål i tom kasse</b> (6 mot 5) belastar inte målvakten, men räknas i lagets räddningsprocent. Därför kan siffrorna skilja sig åt.</li>
           <li><b>Effektivitet:</b> andel av våra skott på mål som blev mål.</li>
           <li><b>Dela säsongen</b> skickar en sammanfattning som text. <b>Excel-fil</b> ger en fil med alla spelare och matcher.</li>
         </ul>
@@ -519,6 +528,8 @@
       <p class="hint" style="margin-top:12px">Vad ska föras? Målen registreras alltid.</p>
       <div class="seg" id="mTrack"></div>
       <p class="hint" id="mTrackHint"></p>
+      <div id="mKeeper" hidden><p class="hint" style="margin-top:12px">Vem börjar i mål?</p>
+        <div class="pick-grid" id="mKeeperPick" style="margin-top:0"></div></div>
       <div class="sec-head"><span class="hint">Vilka spelar i dag?</span>
         <button type="button" class="btn link" id="mAll"></button></div>
       <div class="pick-grid" id="mPick"></div>
@@ -609,11 +620,27 @@
   </div>
 </dialog>
 
+<!-- Målvakt: byte, eller val i efterhand -->
+<dialog id="dlgKeeper">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Vem står i mål?</h3></div>
+    <div class="sheet-body">
+      <div class="pick-grid" id="kPick"></div>
+      <p class="hint" id="kHint" role="status"></p>
+      <div id="kList"></div>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="kCancel">Avbryt</button>
+      <button type="button" class="btn primary" id="kSave">Spara</button>
+    </div>
+  </div>
+</dialog>
+
 <input type="file" id="matchFile" hidden>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=6432dc28"></script>
+<script src="core.js?v=77d96f83"></script>
 <script>
 'use strict';
 
@@ -1097,6 +1124,7 @@ function renderReport(m) {
     '<button class="btn block" data-match="move">Glömt byta period?</button></section>' +
     extraSection(m.opponent, { shotMatches: Core.tracksShots(m) ? 1 : 0, shotGoalsFor: s.goalsFor.total, shotGoalsAgainst: s.goalsAgainst.total,
       onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total, strengthGoals: s.strengthGoals }) +
+    keeperSection(m, s.keepers) +
     '<section><div class="sec-head"><h2>Mål</h2><span class="count">Tryck på ett mål för att rätta</span></div>' +
     missingButton(m) + '<div class="card">' + goalRows(m) + '</div>' +
     '<button class="btn block" data-match="addgoal">+ Lägg till mål som saknas</button></section>' +
@@ -1108,6 +1136,31 @@ function renderReport(m) {
         '<p class="hint">Matchfilen är till för någon annan som har appen. Den läses in under Match → Läs in match.</p>'
       : '<button class="btn primary block" data-match="share">Dela ställningen hittills</button>') +
     (m.finished && !Core.activeMatch(state) ? '<button class="btn block" data-match="reopen">Fortsätt matchen</button>' : '');
+}
+
+/* keepers: { spelarId: { shots, goals, saves, games? } }. Med season visas antal matcher, och raden öppnar spelarsidan. */
+function keeperTable(keepers, season) {
+  return '<table class="pm kp' + (season ? ' season' : '') + '"><thead><tr><th scope="col">Målvakt</th>' + (season ? '<th scope="col">Match</th>' : '') +
+    '<th scope="col">Skott</th><th scope="col">Insl.</th><th scope="col" class="net">Rädd.</th></tr></thead><tbody>' +
+    Core.keeperOrder(state, keepers).map((p) => {
+      const x = keepers[p.id], name = esc(playerLabel(p));
+      return '<tr><th scope="row">' + (season ? '<button data-match="player" data-value="' + esc(p.id) + '"><span class="main">' + name + '</span><span class="chev">›</span></button>' : name) + '</th>' +
+        (season ? '<td>' + x.games + '</td>' : '') + keeperCells(x) + '</tr>';
+    }).join('') + '</tbody></table>';
+}
+function keeperCells(x) {
+  return '<td>' + x.shots + '</td><td>' + x.goals + '</td><td class="net">' + percent(Core.savePercent(x.goals, x.shots)) + '</td>';
+}
+
+/* Matchens målvakter. Visas inte om det saknas målvakt i truppen eller om skotten inte förs. */
+function keeperSection(m, k) {
+  const all = Core.matchKeepers(state, m.rosterIds).length;
+  if (!Core.tracksShots(m) || !all) return '';
+  const any = Object.keys(k.players).length;
+  return '<section><div class="sec-head"><h2>Målvakter</h2><span class="count">Skott på mål</span></div>' +
+    (k.missing ? '<button class="missing" data-match="keeper">⚠️ ' + k.missing + ' skott på mål saknar målvakt. Välj ›</button>' : '') +
+    (any ? '<div class="card">' + keeperTable(k.players) + '</div>' : '') +
+    (all > 1 && !k.missing ? '<button class="btn block" data-match="keeper">Välj målvakt</button>' : '') + '</section>';
 }
 
 /* En rad per period plus hela matchen. Varje ruta visar "vi–motståndaren", som i ställningen.
@@ -1298,6 +1351,61 @@ $('#vMove').addEventListener('click', () => {
   persist(); render(); renderMove();
 });
 
+/* ---------- Dialog: målvakt ---------- */
+let keeperFix = null;   /* { match, keeperId, from }, from = 'start', 'now' eller id för det första skottet */
+
+/* Under match föreslås den andra målvakten från och med nu. Är ingen vald sedan tidigare gäller valet hela matchen. */
+function openKeeper(m) {
+  const now = Core.currentKeeper(state, m);
+  const others = Core.matchKeepers(state, m.rosterIds).filter((p) => p.id !== now);
+  keeperFix = { match: m, keeperId: now && others.length === 1 ? others[0].id : null, from: !now ? 'start' : m.finished ? null : 'now' };
+  renderKeeper();
+  $('#dlgKeeper').showModal();
+  $('#kList').scrollTop = m.finished || !now ? 0 : $('#kList').scrollHeight;
+}
+
+function renderKeeper() {
+  const { match, keeperId, from } = keeperFix;
+  const now = Core.currentKeeper(state, match);
+  const name = (id) => { const p = id && Core.getPlayer(state, id); return p ? esc(playerLabel(p)) : 'Inte valt'; };
+  $('#kPick').innerHTML = Core.matchKeepers(state, match.rosterIds).map((p) =>
+    pickButton(p, p.id === now ? (match.finished ? 'Stod sist' : 'Står nu') : '', [keeperId])).join('');
+  $('#kHint').textContent = 'Från när? Tryck på det första skottet som målvakten stod för. Det och allt efter räknas på den målvakten.';
+  const list = Core.againstEvents(match);
+  const start = from === 'start' ? 0 : list.findIndex((e) => e.id === from);
+  const row = (key, time, text, moves, who, cls) => '<button type="button" class="mv' + (cls || '') + (moves ? ' moves' : '') + '" data-from="' + esc(key) + '" aria-pressed="' + (key === from) + '">' +
+    '<span class="t">' + time + '</span><span class="main">' + text + '</span><span class="p">' + who + '</span></button>';
+  $('#kList').innerHTML = row('start', '', 'Hela matchen', from === 'start', '', ' goal') + list.map((e, i) => {
+    const moves = !!keeperId && start !== -1 && i >= start;
+    const kind = e.type === 'goal' ? 'goal' : Core.isOnTarget(e) ? 'on' : 'off';
+    return row(e.id, clockText(e.at), KIND_LABELS[kind] + ', ' + Core.PERIOD_SHORT[e.period], moves, name(moves ? keeperId : Core.eventKeeper(state, match, e)), kind === 'goal' ? ' goal' : '');
+  }).join('') + (match.finished ? '' : row('now', '', 'Från och med nu', from === 'now', '', ' goal'));
+  $('#kSave').disabled = !keeperId || !from;
+}
+
+$('#kPick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (b) { keeperFix.keeperId = b.dataset.pick; renderKeeper(); }
+});
+$('#kList').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) { keeperFix.from = b.dataset.from; renderKeeper(); }
+});
+$('#kCancel').addEventListener('click', () => $('#dlgKeeper').close());
+$('#kSave').addEventListener('click', () => {
+  Core.setKeeper(state, keeperFix.match, keeperFix.keeperId, keeperFix.from);
+  persist(); render();
+  $('#dlgKeeper').close();
+  toast('I mål: ' + playerLabel(Core.getPlayer(state, keeperFix.keeperId)) + '.');
+});
+
+/* Längst ner i matchvyn. Visas bara när det finns fler än en målvakt att välja på. */
+function keeperButton(m) {
+  if (!Core.tracksShots(m) || Core.matchKeepers(state, m.rosterIds).length < 2) return '';
+  const now = Core.currentKeeper(state, m);
+  return '<button class="btn link block" data-match="keeper">' + (now ? 'I mål: ' + esc(playerLabel(Core.getPlayer(state, now))) + ' · Byt' : '⚠️ Välj målvakt') + '</button>';
+}
+
 function renderMatchList() {
   const enough = Core.sortedPlayers(state).filter((p) => p.role === 'ute').length >= Core.MIN_ON_ICE;
   let h = '<section><button class="btn primary block" data-match="new"' + (enough ? '' : ' disabled') + '>+ Ny match</button>' +
@@ -1308,7 +1416,7 @@ function renderMatchList() {
   if (!list.length) h += '<div class="empty-msg">Inga matcher än.</div>';
   for (const x of list) {
     h += '<div class="match-row"><button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '<div class="sub">' + matchMeta(x) + '</div>' + shotsLine(x) + '</span>' +
+      '</span>' + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + (x.missingKeeper ? '<span class="tag">Målvakt saknas</span>' : '') + '<div class="sub">' + matchMeta(x) + '</div>' + shotsLine(x) + '</span>' +
       '<span class="title">' + x.goalsFor + '–' + x.goalsAgainst + '</span></button>' +
       '<button class="trash" data-match="delete" data-value="' + esc(x.id) + '" aria-label="Ta bort matchen mot ' + esc(x.opponent) + '">🗑️</button></div>';
   }
@@ -1351,7 +1459,7 @@ function renderLive(m) {
     (missingButton(m) && '<div style="margin-top:10px">' + missingButton(m) + '</div>') +
     '<div class="btn-pair"><button class="btn block" data-match="report">📊 Pausvy</button>' +
     '<button class="btn block" data-match="finish">Avsluta match</button></div>' +
-    '<button class="btn link block" data-match="move">Glömt byta period?</button>';
+    keeperButton(m) + '<button class="btn link block" data-match="move">Glömt byta period?</button>';
 }
 
 /* Frågar först. Returnerar true om matchen togs bort. */
@@ -1388,6 +1496,7 @@ function matchAction(act, value) {
   if (act === 'csv') return shareSeasonCsv();
   if (act === 'shots') return openShots(m);
   if (act === 'move') return openMove(m);
+  if (act === 'keeper') return openKeeper(m);
   if (act === 'addgoal') return openGoal(m, 'for', { fix: true });
   if (act === 'fill') return openGoal(m, null, { event: Core.goalsMissingPlayers(m)[0] });
   if (act === 'editgoal') return openGoal(m, null, { event: m.events.find((e) => e.id === value) });
@@ -1434,6 +1543,23 @@ function setMatchType(type) {
   $('#mType').innerHTML = Core.MATCH_TYPES.map((t) => '<button type="button" data-type="' + t + '" aria-pressed="' + (t === type) + '">' +
     Core.MATCH_TYPE_LABELS[t] + '</button>').join('');
 }
+let matchKeeper = null;   /* vem som börjar i mål, bara för en ny match med flera målvakter */
+function keeperChoices() {
+  return editingMatch || matchTrack === 'plusminus' ? [] : Core.matchKeepers(state, matchPicked);
+}
+function renderMatchKeeper() {
+  const all = keeperChoices();
+  if (!all.some((p) => p.id === matchKeeper)) matchKeeper = null;
+  $('#mKeeper').hidden = all.length < 2;
+  $('#mKeeperPick').innerHTML = all.map((p) => pickButton(p, '', [matchKeeper])).join('');
+}
+$('#mKeeperPick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  matchKeeper = b.dataset.pick;
+  $('#mError').textContent = '';
+  renderMatchKeeper();
+});
 let matchVenue = 'hemma';   /* null = ej angivet, bara för äldre matcher */
 function setMatchVenue(venue) {
   matchVenue = venue;
@@ -1454,7 +1580,7 @@ function setMatchTrack(track) {
 }
 $('#mTrack').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (b) setMatchTrack(b.dataset.track);
+  if (b) { setMatchTrack(b.dataset.track); renderMatchKeeper(); }
 });
 $('#mVenue').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -1477,6 +1603,7 @@ function openMatch(m) {
   const prev = Core.seasonSummary(state).matches.pop();
   /* Förval: samma trupp som i senaste matchen, annars alla. */
   matchPicked = (m ? m.rosterIds : prev ? Core.getMatch(state, prev.id).rosterIds : all).filter((id) => all.includes(id));
+  matchKeeper = null;
   $('#matchTitle').textContent = m ? 'Ändra match' : 'Ny match';
   $('#mSave').textContent = m ? 'Spara' : 'Starta match';
   $('#mDelete').hidden = !m;
@@ -1496,6 +1623,7 @@ function renderMatchPick() {
   $('#mCount').textContent = matchPicked.length + ' valda (max ' + Core.MAX_ROSTER + ')';
   $('#mCount').style.color = matchPicked.length > Core.MAX_ROSTER ? 'var(--danger)' : '';
   $('#mAll').textContent = matchPicked.length === players.length ? 'Avmarkera alla' : 'Välj alla';
+  renderMatchKeeper();
 }
 
 $('#mPick').addEventListener('click', (e) => {
@@ -1518,6 +1646,12 @@ $('#mDelete').addEventListener('click', () => {
 $('#formMatch').addEventListener('submit', (e) => {
   e.preventDefault();
   const fields = { opponent: $('#mOpponent').value, date: $('#mDate').value, type: matchType, venue: matchVenue, track: matchTrack, rosterIds: matchPicked };
+  if (keeperChoices().length > 1 && !matchKeeper) {
+    $('#mError').textContent = 'Välj vem som börjar i mål.';
+    $('#mKeeper').scrollIntoView({ block: 'center' });
+    return;
+  }
+  if (matchKeeper) fields.keeperId = matchKeeper;
   try {
     if (editingMatch) Core.updateMatch(state, editingMatch, fields);
     const created = editingMatch ? null : Core.createMatch(state, fields);
@@ -1785,6 +1919,12 @@ function seasonVenues(s) {
     }).join('') + '</tbody></table></div></section>';
 }
 
+function playerMatchRow(x, tag, cells) {
+  return '<tr><th scope="row"><button data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+    ' <span class="nowrap">' + x.goalsFor + '–' + x.goalsAgainst + '</span></span><div class="sub">' + matchMeta(x) +
+    (tag ? ' <span class="tag">' + tag + '</span>' : '') + '</div></span><span class="chev">›</span></button></th>' + cells + '</tr>';
+}
+
 /* En spelares plus/minus match för match, för samma matchtyper som säsongen. */
 function renderPlayerPage(p) {
   const s = Core.playerSeason(state, p.id);
@@ -1793,17 +1933,21 @@ function renderPlayerPage(p) {
   const head = '<div class="live-head"><button class="btn link" data-match="closeplayer">‹ Säsong</button></div>' +
     '<div class="live-head" style="justify-content:center"><h2>' + esc(playerLabel(p)) + '</h2></div>' +
     '<div class="report-date">' + (other ? esc(other) + ' · ' : '') + 'Räknar med: ' + types + '</div>';
-  if (!s.total) return head + '<div class="card"><div class="empty-msg">Inget plus/minus för spelaren i de valda matcherna.</div></div>';
   const box = (x, label, cls) => '<div><b class="' + (cls || '') + '">' + x + '</b><span>' + label + '</span></div>';
+  const k = s.keeper;
+  const kept = !k.total ? '' : '<section><div class="card"><div class="record">' + box(k.total.games, k.total.games === 1 ? 'Match' : 'Matcher') + box(k.total.shots, 'Skott på mål') +
+      box(k.total.goals, 'Insläppta') + box(percent(Core.savePercent(k.total.goals, k.total.shots)), 'Räddade') + '</div></div></section>' +
+    '<section><div class="sec-head"><h2>I mål, match för match</h2><span class="count">Senaste först</span></div><div class="card">' +
+    '<table class="pm season kp"><thead><tr><th scope="col">Match</th><th scope="col">Skott</th><th scope="col">Insl.</th><th scope="col" class="net">Rädd.</th></tr></thead><tbody>' +
+    k.matches.map((x) => playerMatchRow(x, x.missingKeeper ? 'Målvakt saknas' : '', keeperCells(x))).join('') + '</tbody></table></div></section>';
+  if (!s.total) return head + (kept || '<div class="card"><div class="empty-msg">Ingen statistik för spelaren i de valda matcherna.</div></div>');
   const missing = s.matches.reduce((n, x) => n + x.missingPlayers, 0);
-  return head + '<section><div class="card"><div class="record">' + box(s.total.games, s.total.games === 1 ? 'Match' : 'Matcher') +
+  return head + kept + '<section><div class="card"><div class="record">' + box(s.total.games, s.total.games === 1 ? 'Match' : 'Matcher') +
       box(s.total.plus, 'Plus') + box(s.total.minus, 'Minus') + box(Core.netText(s.total.net), '+/−', netClass(s.total.net)) + '</div></div>' +
       (s.total.games < s.playerMatches ? '<p class="hint">Var med i ' + s.total.games + ' av ' + s.playerMatches + ' matcher där plus/minus fördes.</p>' : '') + '</section>' +
     '<section><div class="sec-head"><h2>Match för match</h2><span class="count">Senaste först</span></div><div class="card">' +
     '<table class="pm season"><thead><tr><th scope="col">Match</th><th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
-    s.matches.map((x) => '<tr><th scope="row"><button data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-      ' <span class="nowrap">' + x.goalsFor + '–' + x.goalsAgainst + '</span></span><div class="sub">' + matchMeta(x) +
-      (x.missingPlayers ? ' <span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button></th>' + plusMinusCells(x) + '</tr>').join('') +
+    s.matches.map((x) => playerMatchRow(x, x.missingPlayers ? 'Spelare saknas' : '', plusMinusCells(x))).join('') +
     '</tbody></table></div>' +
     (missing ? '<p class="hint">Inte komplett: ' + missing + ' mål saknar spelare. Öppna matchen för att fylla i.</p>' : '') + '</section>';
 }
@@ -1834,6 +1978,9 @@ function renderSeason() {
       (s.shotMatches ? ', räddningsprocent och effektivitet bygger på ' + s.shotMatches + ' av ' + n + ' matcher' : ' har inte förts') + '. Målen räknas från alla matcher.</p>') + '</section>' +
     '<section><div class="sec-head"><h2>Per period</h2></div><div class="card">' + seasonPeriods(s) + '</div></section>' +
     extraSection('Motståndarna', s) +
+    (Object.keys(s.keepers).length || s.missingKeeper ? '<section><div class="sec-head"><h2>Målvakter</h2><span class="count">Tryck på en målvakt för mer</span></div>' +
+      (Object.keys(s.keepers).length ? '<div class="card">' + keeperTable(s.keepers, true) + '</div>' : '') +
+      (s.missingKeeper ? '<p class="hint">Inte komplett: ' + s.missingKeeper + (s.missingKeeper === 1 ? ' match' : ' matcher') + ' saknar målvakt. Öppna matchen för att välja.</p>' : '') + '</section>' : '') +
     '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Tryck på en spelare för mer</span></div>' +
     '<div class="card">' + (s.playerMatches ? plusMinusTable(s.players, true) : '<div class="empty-msg">Plus/minus har inte förts i de här matcherna.</div>') + '</div>' +
     (s.playerMatches && s.playerMatches < n ? '<p class="hint">Plus/minus bygger på ' + s.playerMatches + ' av ' + n + ' matcher.</p>' : '') +
@@ -1842,7 +1989,7 @@ function renderSeason() {
     s.matches.reverse().map((x) => {
       const diff = x.goalsFor - x.goalsAgainst;
       return '<button class="row" data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
-        '</span><div class="sub">' + matchMeta(x) + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + '</div>' + shotsLine(x) +
+        '</span><div class="sub">' + matchMeta(x) + (x.missingPlayers ? '<span class="tag">Spelare saknas</span>' : '') + (x.missingKeeper ? '<span class="tag">Målvakt saknas</span>' : '') + '</div>' + shotsLine(x) +
         '</span><span class="goal-score ' + (diff > 0 ? 'pos' : diff < 0 ? 'neg' : '') + '">' + x.goalsFor + '–' + x.goalsAgainst +
         '</span><span class="chev">›</span></button>';
     }).join('') + '</div></section>' +

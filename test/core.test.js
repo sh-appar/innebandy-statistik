@@ -897,6 +897,128 @@ test('plus/minus-tabellen går att sortera åt båda hållen, netto avgör vid l
   assert.equal(order('player', true), 'CBA');
 });
 
+/* Tre utespelare och två målvakter. */
+function keeperSetup(goalies = ['M1', 'M2'], start) {
+  const s = Core.emptyState();
+  const out = ['A', 'B', 'C'].map((name) => Core.addPlayer(s, { name }).id);
+  const mv = goalies.map((name) => Core.addPlayer(s, { name, role: 'mv' }).id);
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: out.concat(mv), keeperId: start === undefined ? undefined : mv[start] });
+  const shot = (extra) => Core.addEvent(s, m, Object.assign({ type: 'shot', team: 'against', onTarget: true }, extra));
+  const goal = (strength = 'pp', extra) => Core.addEvent(s, m, Object.assign({ type: 'goal', team: 'against', strength, onIce: strength === 'pp' ? undefined : out }, extra));
+  const stats = () => Core.matchSummary(s, m).keepers;
+  return { s, m, out, mv, shot, goal, stats };
+}
+
+test('målvakt: en målvakt räknas automatiskt, även i äldre matcher, miss och tom kasse räknas inte', () => {
+  const { s, m, mv, shot, goal, stats } = keeperSetup(['M1']);
+  shot(); shot(); shot(); shot({ onTarget: false }); shot({ team: 'for' });
+  goal(); goal('6mot5');
+  assert.deepEqual(stats(), { players: { [mv[0]]: { shots: 4, goals: 1, saves: 3 } }, missing: 0 });
+  assert.equal(Core.savePercent(1, 4), 75);
+  m.events.forEach((e) => { delete e.keeperId; });   /* så ser en match från förra versionen ut */
+  m.keeperId = null;
+  assert.deepEqual(stats().players[mv[0]], { shots: 4, goals: 1, saves: 3 });
+  m.track = 'plusminus';
+  assert.deepEqual(stats(), { players: {}, missing: 0 });
+  assert.equal(Core.matchKeepers(s, m.rosterIds).length, 1);
+});
+
+test('målvakt: byte under match, glömt byte och hela matchen', () => {
+  const { s, m, mv: [a, b], shot, goal, stats } = keeperSetup(undefined, 0);
+  shot(); const second = shot(); goal();
+  Core.setKeeper(s, m, b, 'now');
+  shot();
+  assert.deepEqual(stats().players, { [a]: { shots: 3, goals: 1, saves: 2 }, [b]: { shots: 1, goals: 0, saves: 1 } });
+  Core.setKeeper(s, m, b, second.id);
+  assert.deepEqual(stats().players, { [a]: { shots: 1, goals: 0, saves: 1 }, [b]: { shots: 3, goals: 1, saves: 2 } });
+  Core.setKeeper(s, m, a, 'start');
+  assert.deepEqual(stats().players, { [a]: { shots: 4, goals: 1, saves: 3 } });
+  assert.throws(() => Core.setKeeper(s, m, m.rosterIds[0], 'now'), /målvakt/);
+  assert.throws(() => Core.setKeeper(s, m, a, 'finnsinte'), /finns inte/);
+  assert.throws(() => Core.createMatch(s, { opponent: 'Y', rosterIds: m.rosterIds.slice(0, 4), keeperId: b }), /målvakt/);
+});
+
+test('målvakt: tillagt i efterhand hamnar på den som stod i perioden, ändrat lag följer med', () => {
+  const { s, m, mv: [a, b], shot, goal } = keeperSetup(undefined, 0);
+  shot(); m.period = 2;
+  Core.setKeeper(s, m, b, 'now');
+  shot();
+  assert.equal(shot({ period: 1, added: true }).keeperId, a);
+  assert.equal(shot({ period: 3, added: true }).keeperId, b);
+  const g = goal();
+  Core.updateEvent(s, m, g.id, { team: 'for' });
+  assert.ok(!('keeperId' in g));
+  Core.updateEvent(s, m, g.id, { team: 'against', period: 1 });
+  assert.equal(g.keeperId, a);
+});
+
+test('målvakt: två målvakter utan val räknas som saknade tills någon väljs', () => {
+  const { s, m, mv, shot, stats } = keeperSetup();
+  shot(); shot(); m.finished = true;
+  assert.deepEqual(stats(), { players: {}, missing: 2 });
+  assert.equal(Core.selectedSeason(s).missingKeeper, 1);
+  Core.setKeeper(s, m, mv[1], 'start');
+  assert.deepEqual(stats(), { players: { [mv[1]]: { shots: 2, goals: 0, saves: 2 } }, missing: 0 });
+  assert.equal(Core.selectedSeason(s).missingKeeper, 0);
+});
+
+test('målvakt: ändrad matchtrupp', () => {
+  const { s, m, out, mv: [a, b], shot, stats } = keeperSetup(undefined, 0);
+  shot();
+  Core.updateMatch(s, m, { rosterIds: out.concat(b) });   /* a var inte med: skotten var b:s */
+  assert.deepEqual(stats().players, { [b]: { shots: 1, goals: 0, saves: 1 } });
+  m.events.forEach((e) => { delete e.keeperId; });
+  Core.updateMatch(s, m, { rosterIds: out.concat(a, b) });   /* b får sällskap men behåller skottet */
+  assert.deepEqual(stats(), { players: { [b]: { shots: 1, goals: 0, saves: 1 } }, missing: 0 });
+  Core.updateMatch(s, m, { rosterIds: out });
+  assert.equal(m.keeperId, null);
+  assert.equal(stats().missing, 1);
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+});
+
+test('målvakt: säsong, spelarsida, text och Excel', () => {
+  const { s, m, mv: [a, b], shot, goal } = keeperSetup(undefined, 0);
+  shot(); shot(); shot(); goal();
+  Core.setKeeper(s, m, b, 'now'); shot();
+  m.finished = true;
+  const m2 = Core.createMatch(s, { opponent: 'Y', rosterIds: m.rosterIds, keeperId: a });
+  Core.addEvent(s, m2, { type: 'shot', team: 'against', onTarget: true });
+  m2.finished = true;
+  const r = Core.selectedSeason(s);
+  assert.deepEqual(r.keepers, { [a]: { games: 2, shots: 5, goals: 1, saves: 4 }, [b]: { games: 1, shots: 1, goals: 0, saves: 1 } });
+  const page = Core.playerSeason(s, a);
+  assert.equal(page.total, null);
+  assert.deepEqual(page.keeper.total, r.keepers[a]);
+  assert.deepEqual(page.keeper.matches.map((x) => [x.shots, x.goals]).sort(), [[1, 0], [4, 1]]);
+  assert.match(Core.matchText(s, m), /Målvakter\nM1: 75 % \(3 räddningar, 1 insläppt\)\nM2: 100 % \(1 räddning, 0 insläppta\)/);
+  assert.match(Core.seasonText(s), /M1: 80 % \(4 räddningar, 1 insläppt, 2 matcher\)/);
+  assert.ok(Core.seasonCsv(s).includes(';M1;2;5;4;1;80\r\n'));
+});
+
+test('målvakt: kopia och matchfil', () => {
+  const { s, m, mv: [a, b], shot } = keeperSetup(undefined, 0);
+  shot(); Core.setKeeper(s, m, b, 'now'); shot();
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+  const incoming = () => Core.readBackup(Core.createMatchFile(s, m)).state;
+  /* annan telefon: samma namn men andra id:n */
+  const other = Core.emptyState();
+  for (const name of ['A', 'B', 'C']) Core.addPlayer(other, { name });
+  const [oa, ob] = ['M1', 'M2'].map((name) => Core.addPlayer(other, { name, role: 'mv' }).id);
+  const got = Core.importMatch(other, incoming()).match;
+  assert.deepEqual(got.events.map((e) => e.keeperId), [oa, ob]);
+  assert.equal(got.keeperId, ob);
+  /* filen saknar målvakter: våra val behålls */
+  const bare = incoming();
+  bare.matches[0].keeperId = null;
+  bare.matches[0].events.forEach((e) => { delete e.keeperId; });
+  const kept = Core.importMatch(s, bare).match;
+  assert.deepEqual(kept.events.map((e) => e.keeperId), [a, b]);
+  assert.equal(kept.keeperId, b);
+  const bad = JSON.parse(Core.createBackup(s));
+  bad.data.matches[0].events[0].keeperId = 'finnsinte';
+  assert.throws(() => Core.readBackup(JSON.stringify(bad)), /skadad/);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html och sw.js är märkta med rätt version', () => {
   const fs = require('fs'), path = require('path');

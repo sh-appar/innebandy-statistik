@@ -9,8 +9,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /* 2: spelformerna 6 mot 5 och 5 mot 6. En app med äldre version ber då om uppdatering när filen läses in. */
-  const SCHEMA_VERSION = 2;
+  /* 2: spelformerna 6 mot 5 och 5 mot 6. 3: vem som stod i mål. En app med äldre version ber då om uppdatering när filen läses in. */
+  const SCHEMA_VERSION = 3;
   const STORAGE_KEY = 'innebandy-statistik';
 
   /* Perioder: 1–3 är ordinarie, 4 är förlängning. */
@@ -324,8 +324,92 @@
     match.lines = linesForRoster(state, lines, match.rosterIds);
   }
 
+  /* ---------- Målvakt ----------
+   * match.keeperId = den som står nu (sist i en avslutad match), null = inte valt.
+   * Varje skott och mål mot oss märks med vem som stod (event.keeperId). Finns det bara en målvakt i
+   * matchtruppen behövs ingen märkning, så äldre matcher med en målvakt räknas av sig själva. */
+
+  function matchKeepers(state, rosterIds) {
+    return sortedPlayers(state, { includeArchived: true }).filter((p) => p.role === 'mv' && rosterIds.includes(p.id));
+  }
+  function onlyKeeper(state, rosterIds) {
+    const all = matchKeepers(state, rosterIds);
+    return all.length === 1 ? all[0].id : null;
+  }
+  function currentKeeper(state, match) {
+    return match.keeperId || onlyKeeper(state, match.rosterIds);
+  }
+  function eventKeeper(state, match, e) {
+    return e.team !== 'against' ? null : e.keeperId || onlyKeeper(state, match.rosterIds);
+  }
+
+  /* För det som läggs till i efterhand: den som stod sist i perioden, annars i närmast tidigare period. */
+  function keeperInPeriod(state, match, period) {
+    const known = match.events.filter((e) => e.keeperId && e.period <= period).sort((a, b) => a.period - b.period).pop();
+    return known ? known.keeperId : currentKeeper(state, match);
+  }
+
+  /* Skott och mål mot oss, i den ordning de registrerades. */
+  function againstEvents(match) {
+    return match.events.filter((e) => e.team === 'against' && !e.added && (e.type === 'goal' || tracksShots(match)));
+  }
+
+  /* Väljer målvakt. from: 'now' = från och med nu, 'start' = hela matchen, annars id för det första
+   * skottet eller målet som den nya målvakten stod för. Allt efter det räknas också på den nya. */
+  function setKeeper(state, match, keeperId, from) {
+    if (!matchKeepers(state, match.rosterIds).some((p) => p.id === keeperId)) throw new Error('Välj en målvakt som är med i matchen.');
+    const start = from === 'start' ? 0 : from === 'now' ? match.events.length : match.events.findIndex((e) => e.id === from);
+    if (start === -1) throw new Error('Händelsen finns inte.');
+    match.events.forEach((e, i) => {
+      if (i >= start && e.team === 'against' && (from === 'start' || !e.added || !e.keeperId)) e.keeperId = keeperId;
+    });
+    match.keeperId = keeperId;
+  }
+
+  /* När matchtruppen ändras: en ensam målvakt som får sällskap behåller sina skott, och en målvakt
+   * som tas bort (var inte med) lämnar sina till den som är kvar, eller till "inte valt". */
+  function keepersAfterRosterChange(state, match, onlyBefore) {
+    const now = matchKeepers(state, match.rosterIds).map((p) => p.id);
+    if (onlyBefore && now.length > 1 && now.includes(onlyBefore)) {
+      for (const e of match.events) if (e.team === 'against' && !e.keeperId) e.keeperId = onlyBefore;
+      match.keeperId = match.keeperId || onlyBefore;
+    }
+    for (const e of match.events) if (e.keeperId && !now.includes(e.keeperId)) delete e.keeperId;
+    if (now.length === 1) match.keeperId = now[0];
+    else if (!now.includes(match.keeperId)) match.keeperId = null;
+  }
+
+  /* Räddningsprocent räknas på skott på mål. Mål när vår målvakt var uttagen (6 mot 5) belastar ingen.
+   * missing = skott på mål där det inte går att veta vem som stod. */
+  function keeperStats(state, match) {
+    const players = {};
+    let missing = 0;
+    if (!tracksShots(match)) return { players, missing };
+    const of = (id) => players[id] || (players[id] = { shots: 0, goals: 0, saves: 0 });
+    const now = currentKeeper(state, match);
+    if (now) of(now);
+    for (const e of match.events) {
+      if (e.team !== 'against' || !isOnTarget(e) || (e.type === 'goal' && e.strength === '6mot5')) continue;
+      const id = eventKeeper(state, match, e);
+      if (!id) { missing++; continue; }
+      const x = of(id);
+      x.shots++;
+      if (e.type === 'goal') x.goals++;
+      else x.saves++;
+    }
+    return { players, missing };
+  }
+
+  /* Flest skott först. */
+  function keeperOrder(state, keepers) {
+    return sortedPlayers(state, { includeArchived: true }).filter((p) => keepers[p.id])
+      .sort((a, b) => keepers[b.id].shots - keepers[a.id].shots);
+  }
+
   function createMatch(state, fields) {
     const checked = checkMatch(state, fields);
+    const keepers = matchKeepers(state, checked.rosterIds).map((p) => p.id);
+    if (fields.keeperId && !keepers.includes(fields.keeperId)) throw new Error('Välj en målvakt som är med i matchen.');
     const lines = suggestLines(state, checked.rosterIds);
     const match = {
       id: uid(),
@@ -335,6 +419,7 @@
       venue: checked.venue,
       track: checked.track,
       rosterIds: checked.rosterIds,
+      keeperId: fields.keeperId || (keepers.length === 1 ? keepers[0] : null),
       period: 1,
       events: [],
       finished: false,
@@ -357,7 +442,9 @@
       const gone = (e.onIce || []).find((id) => !checked.rosterIds.includes(id));
       if (gone) throw new Error(getPlayer(state, gone).name + ' är registrerad vid ett mål och kan inte tas bort ur matchtruppen.');
     }
+    const onlyBefore = onlyKeeper(state, match.rosterIds);
     Object.assign(match, checked);
+    keepersAfterRosterChange(state, match, onlyBefore);
     if (match.lines) match.lines = linesForRoster(state, match.lines, match.rosterIds);
     return match;
   }
@@ -420,6 +507,8 @@
       }
     }
     if (added) ev.added = true;
+    const keeper = team === 'against' && (added ? keeperInPeriod(state, match, ev.period) : currentKeeper(state, match));
+    if (keeper) ev.keeperId = keeper;
     match.events.push(ev);
     return ev;
   }
@@ -534,6 +623,11 @@
     }
     Object.assign(ev, next);
     if (!('onIce' in next)) delete ev.onIce;
+    if (ev.team === 'for') delete ev.keeperId;
+    else if (!ev.keeperId) {
+      const keeper = keeperInPeriod(state, match, ev.period);
+      if (keeper) ev.keeperId = keeper;
+    }
     return ev;
   }
 
@@ -624,7 +718,7 @@
     const usedPeriods = PERIODS.filter(
       (p) => p <= 3 || match.period >= p || match.events.some((e) => e.period === p)
     );
-    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, strengthGoals, plusMinus, periods: usedPeriods };
+    return { goalsFor, goalsAgainst, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, strengthGoals, plusMinus, keepers: keeperStats(state, match), periods: usedPeriods };
   }
 
   /* Säsongssummering: plus/minus per spelare och skott över alla matcher.
@@ -634,8 +728,9 @@
    * Skott räknas bara från matcher där skott förs (shotMatches), plus/minus bara där det förs (playerMatches).
    * shotGoals* är målen i matcherna med skott, och används till räddningsprocent och effektivitet. */
   function seasonSummary(state, { finishedOnly, types } = {}) {
-    const players = {};
+    const players = {}, keepers = {};
     const matches = [];
+    let missingKeeper = 0;   /* matcher där det går att välja målvakt men inte är gjort */
     let onTargetFor = 0, onTargetAgainst = 0;
     let shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
     let wins = 0, draws = 0, losses = 0, missingPlayers = 0;
@@ -669,6 +764,13 @@
       }
       goalsFor += s.goalsFor.total;
       goalsAgainst += s.goalsAgainst.total;
+      const noKeeper = s.keepers.missing > 0 && matchKeepers(state, m.rosterIds).length > 0;
+      if (noKeeper) missingKeeper++;
+      for (const id in s.keepers.players) {
+        const x = keepers[id] || (keepers[id] = { games: 0, shots: 0, goals: 0, saves: 0 });
+        x.games++;
+        for (const k of ['shots', 'goals', 'saves']) x[k] += s.keepers.players[id][k];
+      }
       const missing = goalsMissingPlayers(m).length;
       missingPlayers += missing;
       for (const p of PERIODS) for (const k of measures) {
@@ -686,7 +788,7 @@
       else if (s.goalsFor.total < s.goalsAgainst.total) { losses++; venue.losses++; }
       else { draws++; venue.draws++; }
       matches.push({
-        id: m.id, date: m.date, opponent: m.opponent, type: m.type, venue: m.venue || null, tracksShots: shots, missingPlayers: missing,
+        id: m.id, date: m.date, opponent: m.opponent, type: m.type, venue: m.venue || null, tracksShots: shots, missingPlayers: missing, missingKeeper: noKeeper,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
         shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
         onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total,
@@ -705,7 +807,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, wins, draws, losses, missingPlayers, shotMatches, playerMatches, shotGoalsFor, shotGoalsAgainst, perPeriod, perVenue, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+    return { players, keepers, missingKeeper, matches, wins, draws, losses, missingPlayers, shotMatches, playerMatches, shotGoalsFor, shotGoalsAgainst, perPeriod, perVenue, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* Säsongen som den visas och delas: avslutade matcher av de valda typerna. */
@@ -715,16 +817,18 @@
 
   /* En spelares plus/minus match för match i den valda säsongen, senaste matchen först.
    * total har samma siffror som säsongstabellen, eller null om spelaren inte finns där.
-   * playerMatches = alla matcher där plus/minus fördes, även de spelaren inte var med i. */
+   * playerMatches = alla matcher där plus/minus fördes, även de spelaren inte var med i.
+   * keeper = samma sak för den som har stått i mål. */
   function playerSeason(state, playerId) {
     const season = selectedSeason(state);
-    const matches = [];
+    const matches = [], kept = [];
     for (const x of season.matches) {
-      const m = getMatch(state, x.id);
-      const own = matchSummary(state, m).plusMinus[playerId];
-      if (own) matches.push(Object.assign({}, x, own));
+      const s = matchSummary(state, getMatch(state, x.id));
+      if (s.plusMinus[playerId]) matches.push(Object.assign({}, x, s.plusMinus[playerId]));
+      if (s.keepers.players[playerId]) kept.push(Object.assign({}, x, s.keepers.players[playerId]));
     }
-    return { total: season.players[playerId] || null, matches: matches.reverse(), playerMatches: season.playerMatches };
+    return { total: season.players[playerId] || null, matches: matches.reverse(), playerMatches: season.playerMatches,
+      keeper: { total: season.keepers[playerId] || null, matches: kept.reverse() } };
   }
 
   /* Slår av eller på en matchtyp i säsongen. Den sista går inte att slå av. */
@@ -737,6 +841,15 @@
   }
 
   /* ---------- Dela ---------- */
+
+  /* T.ex. "1. Maja: 92 % (22 räddningar, 2 insläppta)" */
+  function keeperLines(state, keepers) {
+    return keeperOrder(state, keepers).map((p) => {
+      const x = keepers[p.id];
+      return playerLabel(state, p) + ': ' + percentText(savePercent(x.goals, x.shots)) + ' (' + x.saves + (x.saves === 1 ? ' räddning, ' : ' räddningar, ') + x.goals +
+        (x.goals === 1 ? ' insläppt' : ' insläppta') + (x.games ? ', ' + x.games + (x.games === 1 ? ' match' : ' matcher') : '') + ')';
+    });
+  }
 
   function percentText(x) { return x === null ? '–' : x + ' %'; }
 
@@ -775,6 +888,8 @@
     if (tracksShots(match)) out.push('Totalt: ' + shots((c) => c.total), '',
       'Vår räddningsprocent: ' + percentText(savePercent(s.goalsAgainst.total, s.onTargetAgainst.total)),
       'Vår effektivitet: ' + percentText(scoringPercent(s.goalsFor.total, s.onTargetFor.total)));
+    const kept = keeperLines(state, s.keepers.players);
+    if (kept.length) out.push('', 'Målvakter' + (s.keepers.missing ? ' (inte komplett)' : ''), ...kept);
     const goals = goalList(match);
     if (goals.length) out.push('', 'Mål');
     for (const g of goals) {
@@ -807,6 +922,8 @@
         'Vår räddningsprocent: ' + percentText(savePercent(s.shotGoalsAgainst, s.onTargetAgainst)),
         'Vår effektivitet: ' + percentText(scoringPercent(s.shotGoalsFor, s.onTargetFor)));
     }
+    const kept = keeperLines(state, s.keepers);
+    if (kept.length) out.push('', 'Målvakter' + (s.missingKeeper ? ' (inte komplett)' : ''), ...kept);
     if (s.playerMatches) out.push('', 'Plus/minus' + coverageText(s.playerMatches, s.matches.length) + missingText(s.missingPlayers));
     for (const p of plusMinusOrder(state, s.players)) {
       const x = s.players[p.id];
@@ -835,6 +952,12 @@
     for (const m of s.matches) {
       rows.push([m.date, m.opponent, MATCH_TYPE_LABELS[m.type], m.venue ? VENUE_LABELS[m.venue] : '', m.goalsFor, m.goalsAgainst].concat(m.tracksShots ? [m.onTargetFor, m.onTargetAgainst,
         m.shotsFor - m.onTargetFor, m.shotsAgainst - m.onTargetAgainst, m.shotsFor, m.shotsAgainst] : ['', '', '', '', '', '']));
+    }
+    const keepers = keeperOrder(state, s.keepers);
+    if (keepers.length) rows.push([], ['Nummer', 'Målvakt', 'Matcher', 'Skott på mål', 'Räddningar', 'Insläppta', 'Räddningsprocent']);
+    for (const p of keepers) {
+      const x = s.keepers[p.id], percent = savePercent(x.goals, x.shots);
+      rows.push([p.number, displayName(state, p), x.games, x.shots, x.saves, x.goals, percent === null ? '' : percent]);
     }
     return '\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
   }
@@ -890,9 +1013,19 @@
     match.rosterIds = match.rosterIds.map((id) => ids[id]);
     for (const e of match.events) if (e.onIce) e.onIce = e.onIce.map((id) => ids[id]);
     for (const l of match.lines || []) l.playerIds = l.playerIds.map((id) => ids[id]);
+    for (const x of [match].concat(match.events)) if (x.keeperId) x.keeperId = ids[x.keeperId];
     match.finished = true;
     const i = next.matches.findIndex((m) => m.id === match.id);
     const replaced = i === -1 ? null : next.matches[i];
+    /* Målvakter som är ifyllda här men saknas i filen behålls. */
+    const keeps = (id) => id && match.rosterIds.includes(id);
+    if (replaced && !match.keeperId && !match.events.some((e) => e.keeperId)) {
+      for (const e of match.events) {
+        const old = replaced.events.find((x) => x.id === e.id);
+        if (old && e.team === 'against' && keeps(old.keeperId)) e.keeperId = old.keeperId;
+      }
+      if (keeps(replaced.keeperId)) match.keeperId = replaced.keeperId;
+    }
     if (replaced && !match.venue) match.venue = replaced.venue;   /* en ifylld plats försvinner inte */
     if (replaced) next.matches[i] = match;
     else next.matches.push(match);
@@ -929,7 +1062,9 @@
         ok(isObj(e) && isId(e.id) && ['goal', 'shot'].includes(e.type) && ['for', 'against'].includes(e.team) && PERIODS.includes(e.period));
         ok(e.type !== 'goal' || STRENGTHS.includes(e.strength));
         ok(e.onIce === undefined || areKnown(e.onIce));
+        ok(e.keeperId === undefined || m.rosterIds.includes(e.keeperId));
       }
+      ok(m.keeperId == null || m.rosterIds.includes(m.keeperId));
       ok(unique(m.events));
     }
     ok(unique(d.players) && unique(d.lines) && unique(d.matches));
@@ -959,6 +1094,7 @@
       if (!MATCH_TYPES.includes(m.type)) m.type = 'serie';
       if (!TRACKS.includes(m.track)) m.track = 'allt';
       if (!VENUES.includes(m.venue)) m.venue = null;
+      if (!m.keeperId) m.keeperId = null;
     }
     return s;
   }
@@ -983,6 +1119,7 @@
     defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
+    matchKeepers, currentKeeper, eventKeeper, againstEvents, setKeeper, keeperOrder,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, linesForRoster, matchLines, movePlayer, addMatchLine, setMatchLines, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, periodEvents, suggestPeriodStart, moveToNextPeriod, undoPeriodMove, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
     isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, playerSeason, toggleSeasonType, plusMinusOrder, netText,
     matchText, seasonText, seasonCsv, createBackup, backupName, readBackup, createMatchFile, matchFileName, importMatch,
