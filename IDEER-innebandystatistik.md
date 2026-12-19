@@ -19,7 +19,6 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 - **Anteckning per match:** några rader fritext, t.ex. "två ordinarie borta".
 - **Dela utan spelare:** ett val när en match eller säsong delas, så att bara resultat och skott skickas, utan namn och plus/minus. Bra för större grupper.
 - **Mörkt läge.**
-- **Sortera plus/minus-tabellen** genom att trycka på en rubrik (Plus, Minus, Match).
 - **Räddningsprocent per målvakt.** *Tillagd 2026-12-19.*
   - En målvakt i matchtruppen: alla skott räknas på den målvakten automatiskt, även i matcher som redan är förda.
   - Två målvakter: välj vem som börjar när matchen startar. Byte under match ska gå, men är ovanligt, så knappen ska vara liten och inte ta plats från skott och mål. Glömt byte rättas som "Glömt byta period", genom att välja från vilket skott bytet gällde.

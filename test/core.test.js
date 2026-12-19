@@ -882,6 +882,21 @@ test('hemma och borta: äldre och trasiga värden blir ej angivet, matchfil utan
   assert.equal(Core.readBackup(JSON.stringify(file)).state.matches[0].venue, null);
 });
 
+test('plus/minus-tabellen går att sortera åt båda hållen, netto avgör vid lika', () => {
+  const s = Core.emptyState();
+  const [a, b, c] = ['A', 'B', 'C'].map((name, i) => Core.addPlayer(s, { name, number: i + 1 }).id);
+  const pm = { [a]: { games: 2, plus: 3, minus: 3, net: 0 }, [b]: { games: 1, plus: 3, minus: 1, net: 2 }, [c]: { games: 3, plus: 0, minus: 2, net: -2 } };
+  const order = (...args) => Core.plusMinusOrder(s, pm, ...args).map((p) => p.name).join('');
+  assert.equal(order(), 'BAC');
+  assert.equal(order('net', true), 'CAB');
+  assert.equal(order('plus'), 'BAC');
+  assert.equal(order('plus', true), 'CBA');
+  assert.equal(order('minus'), 'ACB');
+  assert.equal(order('games'), 'CAB');
+  assert.equal(order('player'), 'ABC');
+  assert.equal(order('player', true), 'CBA');
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html och sw.js är märkta med rätt version', () => {
   const fs = require('fs'), path = require('path');

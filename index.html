@@ -225,16 +225,22 @@
   .pm thead th{border-top:0;color:var(--muted);font-size:13px}
   .pm th:first-child{text-align:left;padding-left:14px;width:auto;overflow-wrap:anywhere}
   .pm tbody th{font-weight:400}
-  .pm th button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 0;border:0;background:none;text-align:left}
+  .pm thead th:has(button){padding:0}
+  .pm thead button{width:100%;min-height:44px;padding:5px 0 0;border:0;background:none;font-weight:700;text-align:inherit}
+  .pm thead button::after{content:"▼";display:block;font-size:9px;line-height:1.2;visibility:hidden}
+  .pm thead th[aria-sort] button{color:var(--accent)}
+  .pm thead th[aria-sort] button::after{visibility:visible}
+  .pm thead th[aria-sort="ascending"] button::after{content:"▲"}
+  .pm tbody th button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 0;border:0;background:none;text-align:left}
   .pm th button .main{flex:1;min-width:0}
   .pm th button .title{font-weight:600}
   .pm th button .tag{margin-left:0}
   .nowrap{white-space:nowrap}
   .pm th button .sub{color:var(--muted);font-size:13px}
   .pm th button .chev{color:var(--muted);font-size:18px}
-  .pm tr:has(button){cursor:pointer}
-  .pm tr:has(button) th{padding-top:2px;padding-bottom:2px}
-  .pm tr:has(button):active{background:#f5f7fa}
+  .pm tbody tr:has(button){cursor:pointer}
+  .pm tbody tr:has(button) th{padding-top:2px;padding-bottom:2px}
+  .pm tbody tr:has(button):active{background:#f5f7fa}
   .pm .net{font-weight:700;width:60px;padding-right:14px}
   .pm.season th,.pm.season td{width:42px;padding-left:3px;padding-right:3px}
   .pm.season th:first-child{width:auto;padding-left:14px}
@@ -481,6 +487,7 @@
           <li>Bara avslutade matcher räknas. Välj överst om serie, cup och träningsmatcher ska räknas med.</li>
           <li>Matcher där skotten inte fördes räknas inte med i skottstatistiken, och matcher utan plus/minus räknas inte med där. Resultatet räknas alltid.</li>
           <li><b>Hemma och borta:</b> tabellen visas när platsen är vald för minst en match. Saknas platsen öppnar du matchen och trycker på <b>Ändra match</b>.</li>
+          <li><b>Sortera plus/minus:</b> tryck på en rubrik i tabellen, till exempel Plus. Tryck igen för att vända på ordningen. Det går även i matchrapporten.</li>
           <li><b>En spelares matcher:</b> tryck på spelaren i tabellen Plus/minus, så visas plus/minus match för match. Tryck på en match för att öppna den.</li>
           <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Den gäller laget, inte en viss målvakt.</li>
           <li><b>Effektivitet:</b> andel av våra skott på mål som blev mål.</li>
@@ -606,7 +613,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=f45f0b24"></script>
+<script src="core.js?v=6432dc28"></script>
 <script>
 'use strict';
 
@@ -928,7 +935,7 @@ function renderTrupp() {
 
 $('#view').addEventListener('click', (e) => {
   /* I tabeller med spelare eller matcher går det att trycka var som helst på raden. */
-  const tr = e.target.closest('tr');
+  const tr = e.target.closest('tbody tr');
   const t = e.target.closest('button') || (tr && tr.querySelector('button'));
   if (!t) return;
   if (t.hasAttribute('data-add-player')) openPlayer(null);
@@ -1138,9 +1145,25 @@ function goalRows(m) {
 }
 
 /* plusMinus: { spelarId: { plus, minus, net, games? } }. Med season visas även antal matcher. */
+const pmSort = { season: { key: 'net' }, match: { key: 'net' } };   /* vald sortering, { key, reverse } */
+
+/* Första trycket på en rubrik visar högst först (spelare i truppens ordning), nästa tryck vänder. */
+function sortPlusMinus(value) {
+  const [table, key] = value.split(' ');
+  const now = pmSort[table];
+  pmSort[table] = { key, reverse: now.key === key && !now.reverse };
+}
+
 function plusMinusTable(plusMinus, season) {
-  const rows = Core.plusMinusOrder(state, plusMinus);
-  return '<table class="pm' + (season ? ' season' : '') + '"><thead><tr><th scope="col">Spelare</th>' + (season ? '<th scope="col">Match</th>' : '') + '<th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
+  const table = season ? 'season' : 'match';
+  const { key: sortKey, reverse } = pmSort[table];
+  const rows = Core.plusMinusOrder(state, plusMinus, sortKey, reverse);
+  const head = (key, label, cls) => {
+    const up = (key === 'player') !== !!reverse;
+    return '<th scope="col"' + (cls ? ' class="' + cls + '"' : '') + (key === sortKey ? ' aria-sort="' + (up ? 'ascending' : 'descending') + '"' : '') +
+      '><button data-match="sort" data-value="' + table + ' ' + key + '">' + label + '</button></th>';
+  };
+  return '<table class="pm' + (season ? ' season' : '') + '"><thead><tr>' + head('player', 'Spelare') + (season ? head('games', 'Match') : '') + head('plus', 'Plus') + head('minus', 'Minus') + head('net', '+/−', 'net') + '</tr></thead><tbody>' +
     rows.map((p) => {
       const x = plusMinus[p.id];
       const name = esc(playerLabel(p));
@@ -1352,6 +1375,7 @@ function matchAction(act, value) {
   if (act === 'close') return closeReport();
   if (act === 'player') return openPlayerPage(value);
   if (act === 'closeplayer') return closePlayerPage();
+  if (act === 'sort') { sortPlusMinus(value); return render(); }
   if (act === 'sendfile') return sendMatchFile(m);
   if (act === 'readfile') return $('#matchFile').click();
   if (act === 'share') return shareText(Core.matchText(state, m));

@@ -743,9 +743,13 @@
   function netText(n) { return n > 0 ? '+' + n : n < 0 ? '−' + -n : '0'; }
 
   /* Spelare med plus/minus, högst först, sedan på nummer. */
-  function plusMinusOrder(state, plusMinus) {
-    return sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id])
-      .sort((a, b) => plusMinus[b.id].net - plusMinus[a.id].net);
+  /* key: 'net', 'plus', 'minus', 'games' (högst först) eller 'player' (samma ordning som i truppen).
+   * reverse vänder på ordningen. Vid lika avgör bäst netto, sedan truppens ordning. */
+  function plusMinusOrder(state, plusMinus, key = 'net', reverse = false) {
+    const players = sortedPlayers(state, { includeArchived: true }).filter((p) => plusMinus[p.id]);
+    if (key === 'player') return reverse ? players.reverse() : players;
+    const x = (p) => plusMinus[p.id];
+    return players.sort((a, b) => (x(b)[key] - x(a)[key]) * (reverse ? -1 : 1) || x(b).net - x(a).net);
   }
 
   /* " (6 av 8 matcher)" när något inte har förts i alla matcher, annars tomt. */
