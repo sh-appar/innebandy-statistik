@@ -521,7 +521,7 @@ test('dela: text för match och säsong, Excel-fil med semikolon', () => {
   assert.ok(Core.seasonText(s).includes('Vinster 0, oavgjorda 1, förluster 0'));
   const csv = Core.seasonCsv(s);
   assert.ok(csv.startsWith('\ufeffNummer;Spelare;'));
-  assert.ok(csv.includes(m.date + ';"A; ""B""";Serie;1;1;1;1;0;0;1;1\r\n'));
+  assert.ok(csv.includes(m.date + ';"A; ""B""";Serie;;1;1;1;1;0;0;1;1\r\n'));
 });
 
 test('mål utan spelare: räknas som mål, ger plus/minus först när det är ifyllt', () => {
@@ -643,7 +643,7 @@ test('bara plus/minus: skotten hålls utanför, målen räknas', () => {
   assert.ok(!t.includes('Skott') && !t.includes('räddningsprocent') && t.includes('Plus/minus'));
   assert.ok(Core.seasonText(s).includes('Skott (1 av 2 matcher): på mål 0–3'));
   assert.ok(Core.seasonText(s).includes('Vår räddningsprocent: 67 %'));
-  assert.ok(Core.seasonCsv(s).includes(';X;Serie;0;1;;;;;;\r\n'));
+  assert.ok(Core.seasonCsv(s).includes(';X;Serie;;0;1;;;;;;\r\n'));
 });
 
 test('bara skott: inget plus/minus, inga påminnelser, matchen räknas inte för spelarna', () => {
@@ -830,6 +830,56 @@ test('säkerhetskopia från förra versionen går att läsa in', () => {
   const old = JSON.parse(Core.createBackup(s));
   old.data.schema = 1;
   assert.deepEqual(Core.readBackup(JSON.stringify(old)).state, s);
+});
+
+test('hemma och borta: säsongen delas upp, delas och ändras', () => {
+  const s = Core.emptyState();
+  const ids = ['A', 'B', 'C'].map((name) => Core.addPlayer(s, { name }).id);
+  const add = (venue, goals, extra) => {
+    const m = Core.createMatch(s, Object.assign({ opponent: 'X', date: '2026-12-01', rosterIds: ids, venue }, extra));
+    for (const team of goals) Core.addEvent(s, m, { type: 'goal', team, strength: 'pp' });
+    m.finished = true;
+    return m;
+  };
+  add('hemma', ['for', 'for', 'against']);
+  add('hemma', ['for', 'against']);
+  const away = add('borta', ['against']);
+  add('neutral', ['for'], { type: 'traning' });   /* matchtypen är inte vald */
+  const old = add(undefined, ['for']);
+  assert.equal(old.venue, null);
+  const r = Core.selectedSeason(s);
+  assert.deepEqual(r.perVenue.hemma, { matches: 2, wins: 1, draws: 1, losses: 0, goalsFor: 3, goalsAgainst: 2 });
+  assert.deepEqual(r.perVenue.borta, { matches: 1, wins: 0, draws: 0, losses: 1, goalsFor: 0, goalsAgainst: 1 });
+  assert.equal(r.perVenue.neutral.matches, 0);
+  assert.equal(r.perVenue.okand.matches, 1);
+  assert.equal(Object.values(r.perVenue).reduce((n, x) => n + x.matches, 0), r.matches.length);
+
+  assert.match(Core.matchText(s, away), /2026-12-01, serie, borta/);
+  assert.match(Core.matchText(s, old), /2026-12-01, serie\n/);
+  assert.match(Core.seasonText(s), /Borta: vinster 0, oavgjorda 0, förluster 1, mål 0–1/);
+  assert.doesNotMatch(Core.seasonText(s), /Neutral/);
+  assert.ok(Core.seasonCsv(s).includes(';X;Serie;Borta;0;1;'));
+
+  Core.updateMatch(s, away, { opponent: 'Y' });
+  assert.equal(away.venue, 'borta');
+  Core.updateMatch(s, old, { venue: 'neutral' });
+  assert.equal(Core.selectedSeason(s).perVenue.neutral.matches, 1);
+  assert.throws(() => Core.updateMatch(s, old, { venue: 'månen' }), /plats/);
+  assert.deepEqual(Core.readBackup(Core.createBackup(s)).state, s);
+});
+
+test('hemma och borta: äldre och trasiga värden blir ej angivet, matchfil utan plats behåller vår', () => {
+  const s = Core.emptyState();
+  const ids = ['A', 'B', 'C'].map((name) => Core.addPlayer(s, { name }).id);
+  const m = Core.createMatch(s, { opponent: 'X', rosterIds: ids, venue: 'borta' });
+  const file = JSON.parse(Core.createMatchFile(s, m));
+  delete file.data.matches[0].venue;
+  const incoming = Core.readBackup(JSON.stringify(file)).state;
+  assert.equal(incoming.matches[0].venue, null);
+  assert.equal(Core.importMatch(s, incoming).match.venue, 'borta');
+  assert.equal(Core.importMatch(Core.emptyState(), incoming).match.venue, null);
+  file.data.matches[0].venue = '<b>';
+  assert.equal(Core.readBackup(JSON.stringify(file)).state.matches[0].venue, null);
 });
 
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */

@@ -34,6 +34,10 @@
   const MATCH_TYPES = ['serie', 'cup', 'traning'];
   const MATCH_TYPE_LABELS = { serie: 'Serie', cup: 'Cup', traning: 'Träningsmatch' };
 
+  /* Var matchen spelas. null = ej angivet, t.ex. matcher från före valet fanns. Vårt lag står alltid först i resultatet. */
+  const VENUES = ['hemma', 'borta', 'neutral'];
+  const VENUE_LABELS = { hemma: 'Hemma', borta: 'Borta', neutral: 'Neutral' };
+
   /* Vad som förs i matchen. Målen registreras alltid. Det som inte förs är okänt, inte noll,
    * och hålls därför utanför statistiken. Redan registrerat sparas, så att det går att byta tillbaka. */
   const TRACKS = ['allt', 'plusminus', 'skott'];
@@ -249,7 +253,8 @@
   /* ---------- Match ---------- */
 
   /* Kontrollerar motståndare och matchtrupp. */
-  function checkMatch(state, { opponent, date, rosterIds, type = 'serie', track = 'allt' }) {
+  function checkMatch(state, { opponent, date, rosterIds, type = 'serie', track = 'allt', venue = null }) {
+    if (venue !== null && !VENUES.includes(venue)) throw new Error('Okänd plats.');
     if (!MATCH_TYPES.includes(type)) throw new Error('Okänd matchtyp.');
     if (!TRACKS.includes(track)) throw new Error('Okänt val av statistik.');
     const name = String(opponent || '').trim();
@@ -261,7 +266,7 @@
     if (ids.filter((id) => getPlayer(state, id).role !== 'mv').length < MIN_ON_ICE) {
       throw new Error('Välj minst ' + MIN_ON_ICE + ' utespelare.');
     }
-    return { opponent: name, date: date || todayISO(), type, track, rosterIds: ids };
+    return { opponent: name, date: date || todayISO(), type, venue, track, rosterIds: ids };
   }
 
   /* ---------- Matchens femmor ----------
@@ -327,6 +332,7 @@
       date: checked.date,
       opponent: checked.opponent,
       type: checked.type,
+      venue: checked.venue,
       track: checked.track,
       rosterIds: checked.rosterIds,
       period: 1,
@@ -635,6 +641,9 @@
     let wins = 0, draws = 0, losses = 0, missingPlayers = 0;
     let shotMatches = 0, playerMatches = 0, shotGoalsFor = 0, shotGoalsAgainst = 0;
     const strengthGoals = emptyStrengthGoals();
+    /* En rad per plats. 'okand' = matcher där platsen inte är angiven. */
+    const perVenue = {};
+    for (const v of VENUES.concat('okand')) perVenue[v] = { matches: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 };
     const perPeriod = {};
     const measures = ['goalsFor', 'goalsAgainst', 'onTargetFor', 'onTargetAgainst', 'shotsFor', 'shotsAgainst'];
     for (const p of PERIODS) {
@@ -669,11 +678,15 @@
         strengthGoals[k].for += s.strengthGoals[k].for;
         strengthGoals[k].against += s.strengthGoals[k].against;
       }
-      if (s.goalsFor.total > s.goalsAgainst.total) wins++;
-      else if (s.goalsFor.total < s.goalsAgainst.total) losses++;
-      else draws++;
+      const venue = perVenue[m.venue || 'okand'];
+      venue.matches++;
+      venue.goalsFor += s.goalsFor.total;
+      venue.goalsAgainst += s.goalsAgainst.total;
+      if (s.goalsFor.total > s.goalsAgainst.total) { wins++; venue.wins++; }
+      else if (s.goalsFor.total < s.goalsAgainst.total) { losses++; venue.losses++; }
+      else { draws++; venue.draws++; }
       matches.push({
-        id: m.id, date: m.date, opponent: m.opponent, type: m.type, tracksShots: shots, missingPlayers: missing,
+        id: m.id, date: m.date, opponent: m.opponent, type: m.type, venue: m.venue || null, tracksShots: shots, missingPlayers: missing,
         goalsFor: s.goalsFor.total, goalsAgainst: s.goalsAgainst.total,
         shotsFor: s.shotsFor.total, shotsAgainst: s.shotsAgainst.total,
         onTargetFor: s.onTargetFor.total, onTargetAgainst: s.onTargetAgainst.total,
@@ -692,7 +705,7 @@
     }
     for (const id in players) players[id].net = players[id].plus - players[id].minus;
 
-    return { players, matches, wins, draws, losses, missingPlayers, shotMatches, playerMatches, shotGoalsFor, shotGoalsAgainst, perPeriod, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
+    return { players, matches, wins, draws, losses, missingPlayers, shotMatches, playerMatches, shotGoalsFor, shotGoalsAgainst, perPeriod, perVenue, strengthGoals, shotsFor, shotsAgainst, onTargetFor, onTargetAgainst, goalsFor, goalsAgainst };
   }
 
   /* Säsongen som den visas och delas: avslutade matcher av de valda typerna. */
@@ -748,7 +761,7 @@
     const shots = (get) => 'på mål ' + get(s.onTargetFor) + '–' + get(s.onTargetAgainst) + ', alla skott ' + get(s.shotsFor) + '–' + get(s.shotsAgainst);
     const out = [
       us + ' – ' + match.opponent + ' ' + s.goalsFor.total + '–' + s.goalsAgainst.total,
-      match.date + ', ' + MATCH_TYPE_LABELS[match.type].toLowerCase() + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
+      match.date + ', ' + MATCH_TYPE_LABELS[match.type].toLowerCase() + (match.venue ? ', ' + VENUE_LABELS[match.venue].toLowerCase() : '') + (match.finished ? '' : ' (pågår, ' + PERIOD_LABELS[match.period].toLowerCase() + ')'),
     ];
     if (tracksShots(match)) out.push('', 'Skott (' + us + ' – ' + match.opponent + ')');
     for (const p of tracksShots(match) ? s.periods : []) {
@@ -781,6 +794,10 @@
       'Vinster ' + s.wins + ', oavgjorda ' + s.draws + ', förluster ' + s.losses,
       'Mål ' + s.goalsFor + '–' + s.goalsAgainst,
     ];
+    for (const v of VENUES) {
+      const x = s.perVenue[v];
+      if (x.matches) out.push(VENUE_LABELS[v] + ': vinster ' + x.wins + ', oavgjorda ' + x.draws + ', förluster ' + x.losses + ', mål ' + x.goalsFor + '–' + x.goalsAgainst);
+    }
     if (s.shotMatches) {
       out.push('Skott' + coverageText(s.shotMatches, s.matches.length) + ': på mål ' + s.onTargetFor + '–' + s.onTargetAgainst + ', alla skott ' + s.shotsFor + '–' + s.shotsAgainst,
         'Vår räddningsprocent: ' + percentText(savePercent(s.shotGoalsAgainst, s.onTargetAgainst)),
@@ -810,9 +827,9 @@
       const x = s.players[p.id];
       rows.push([p.number, displayName(state, p), x.games, x.plus, x.minus, x.net]);
     }
-    rows.push([], ['Datum', 'Motståndare', 'Typ', 'Mål vi', 'Mål de', 'På mål vi', 'På mål de', 'Miss vi', 'Miss de', 'Alla skott vi', 'Alla skott de']);
+    rows.push([], ['Datum', 'Motståndare', 'Typ', 'Plats', 'Mål vi', 'Mål de', 'På mål vi', 'På mål de', 'Miss vi', 'Miss de', 'Alla skott vi', 'Alla skott de']);
     for (const m of s.matches) {
-      rows.push([m.date, m.opponent, MATCH_TYPE_LABELS[m.type], m.goalsFor, m.goalsAgainst].concat(m.tracksShots ? [m.onTargetFor, m.onTargetAgainst,
+      rows.push([m.date, m.opponent, MATCH_TYPE_LABELS[m.type], m.venue ? VENUE_LABELS[m.venue] : '', m.goalsFor, m.goalsAgainst].concat(m.tracksShots ? [m.onTargetFor, m.onTargetAgainst,
         m.shotsFor - m.onTargetFor, m.shotsAgainst - m.onTargetAgainst, m.shotsFor, m.shotsAgainst] : ['', '', '', '', '', '']));
     }
     return '\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
@@ -872,6 +889,7 @@
     match.finished = true;
     const i = next.matches.findIndex((m) => m.id === match.id);
     const replaced = i === -1 ? null : next.matches[i];
+    if (replaced && !match.venue) match.venue = replaced.venue;   /* en ifylld plats försvinner inte */
     if (replaced) next.matches[i] = match;
     else next.matches.push(match);
     return { state: next, match, replaced, added };
@@ -936,6 +954,7 @@
       if (!m.period) m.period = 1;
       if (!MATCH_TYPES.includes(m.type)) m.type = 'serie';
       if (!TRACKS.includes(m.track)) m.track = 'allt';
+      if (!VENUES.includes(m.venue)) m.venue = null;
     }
     return s;
   }
@@ -955,7 +974,7 @@
 
   return {
     SCHEMA_VERSION, STORAGE_KEY, PERIODS, PERIOD_LABELS, PERIOD_SHORT, MIN_BREAK,
-    STRENGTHS, STRENGTH_LABELS, givesPlusMinus, MATCH_TYPES, MATCH_TYPE_LABELS, TRACKS, TRACK_LABELS, tracksShots, tracksPlayers, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
+    STRENGTHS, STRENGTH_LABELS, givesPlusMinus, MATCH_TYPES, MATCH_TYPE_LABELS, VENUES, VENUE_LABELS, TRACKS, TRACK_LABELS, tracksShots, tracksPlayers, MIN_ON_ICE, MAX_ON_ICE, MAX_ROSTER, LINE_SIZE,
     uid, todayISO, nowText, emptyState,
     defaultSettings, MAX_TEAM_NAME, setTeamName, filePrefix, displayName, playerLabel,
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
