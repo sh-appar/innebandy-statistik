@@ -771,6 +771,32 @@ test('glömt byta period: utan klockslag eller långt uppehåll föreslås inget
   assert.equal(Core.periodEvents(m, 1).length, 4);
 });
 
+test('spelarsida: match för match, senaste först, samma summa som säsongen', () => {
+  const s = Core.emptyState();
+  const ids = ['A', 'B', 'C', 'D'].map((name) => Core.addPlayer(s, { name }).id);
+  const add = (date, extra, goals, roster) => {
+    const m = Core.createMatch(s, Object.assign({ opponent: date, date, rosterIds: roster || ids }, extra));
+    for (const team of goals) Core.addEvent(s, m, { type: 'goal', team, strength: 'lika', onIce: (roster || ids).slice(0, 3) });
+    m.finished = true;
+    return m;
+  };
+  add('2026-12-10', {}, ['for', 'for', 'against']);
+  add('2026-12-01', { type: 'cup' }, ['against']);
+  add('2026-12-05', {}, ['for'], ids.slice(1));              /* A var inte med */
+  add('2026-12-06', { type: 'traning' }, ['for']);           /* matchtypen är inte vald */
+  add('2026-12-07', { track: 'skott' }, ['for']);            /* plus/minus fördes inte */
+  const a = Core.playerSeason(s, ids[0]);
+  assert.deepEqual(a.matches.map((x) => [x.date, x.plus, x.minus, x.net]), [['2026-12-10', 2, 1, 1], ['2026-12-01', 0, 1, -1]]);
+  assert.deepEqual(a.total, { games: 2, plus: 2, minus: 2, net: 0 });
+  assert.equal(a.playerMatches, 3);
+  for (const id of ids) {
+    const x = Core.playerSeason(s, id);
+    assert.equal(x.matches.reduce((n, m) => n + m.net, 0), Core.selectedSeason(s).players[id].net);
+    assert.equal(x.matches.length, x.total.games);
+  }
+  assert.equal(Core.playerSeason(s, 'finnsinte').total, null);
+});
+
 /* Utan rätt version kan telefonen blanda ny index.html med gammal, cachad core.js. */
 test('index.html och sw.js är märkta med rätt version', () => {
   const fs = require('fs'), path = require('path');

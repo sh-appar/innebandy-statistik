@@ -15,7 +15,6 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 *Tillagda 2026-12-16.*
 
 - **Dela på jobbet:** en person för plus/minus och en för skott på varsin telefon, och appen slår ihop dem till en match. Större ändring. *Tillagd 2026-12-17.*
-- **Spelarsida:** tryck på en spelare och se plus/minus match för match.
 - **Dela upp i säsonger,** t.ex. 2026/27 och 2027/28. I version 1 räknas alla avslutade matcher som en säsong.
 - **Anteckning per match:** några rader fritext, t.ex. "två ordinarie borta".
 - **Hemma/borta** på matchen, och resultat uppdelat på det.

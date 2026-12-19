@@ -224,6 +224,16 @@
   .pm thead th{border-top:0;color:var(--muted);font-size:13px}
   .pm th:first-child{text-align:left;padding-left:14px;width:auto;overflow-wrap:anywhere}
   .pm tbody th{font-weight:400}
+  .pm th button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 0;border:0;background:none;text-align:left}
+  .pm th button .main{flex:1;min-width:0}
+  .pm th button .title{font-weight:600}
+  .pm th button .tag{margin-left:0}
+  .nowrap{white-space:nowrap}
+  .pm th button .sub{color:var(--muted);font-size:13px}
+  .pm th button .chev{color:var(--muted);font-size:18px}
+  .pm tr:has(button){cursor:pointer}
+  .pm tr:has(button) th{padding-top:2px;padding-bottom:2px}
+  .pm tr:has(button):active{background:#f5f7fa}
   .pm .net{font-weight:700;width:60px;padding-right:14px}
   .pm.season th,.pm.season td{width:42px;padding-left:3px;padding-right:3px}
   .pm.season th:first-child{width:auto;padding-left:14px}
@@ -467,6 +477,7 @@
         <ul>
           <li>Bara avslutade matcher räknas. Välj överst om serie, cup och träningsmatcher ska räknas med.</li>
           <li>Matcher där skotten inte fördes räknas inte med i skottstatistiken, och matcher utan plus/minus räknas inte med där. Resultatet räknas alltid.</li>
+          <li><b>En spelares matcher:</b> tryck på spelaren i tabellen Plus/minus, så visas plus/minus match för match. Tryck på en match för att öppna den.</li>
           <li><b>Räddningsprocent:</b> andel av motståndarnas skott på mål som räddades. Den gäller laget, inte en viss målvakt.</li>
           <li><b>Effektivitet:</b> andel av våra skott på mål som blev mål.</li>
           <li><b>Dela säsongen</b> skickar en sammanfattning som text. <b>Excel-fil</b> ger en fil med alla spelare och matcher.</li>
@@ -584,7 +595,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=1720387c"></script>
+<script src="core.js?v=ba52d801"></script>
 <script>
 'use strict';
 
@@ -592,6 +603,8 @@
 const state = Core.load(localStorage);
 let tab = 'trupp';
 let reportId = null;   /* matchen vars rapport visas, annars null */
+let playerId = null;   /* spelaren vars sida visas under Säsong, annars null */
+let seasonScroll = 0;  /* var i säsongen man var när spelarsidan öppnades */
 
 function persist() {
   try { Core.save(localStorage, state); }
@@ -776,18 +789,20 @@ async function shareSeasonCsv() {
 function setTab(t) {
   tab = t;
   reportId = null;
+  playerId = null;
   render();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
 /* ---------- Telefonens bakåtknapp ----------
- * Historiken speglar var man är: start → Match → annan flik → matchrapport. Bakåt går ett steg
+ * Historiken speglar var man är: start → Match → annan flik → spelarsida → matchrapport. Bakåt går ett steg
  * uppåt, och först från Match stängs appen, efter en påminnelse. */
 function viewPath() {
   const path = [{ tab: 'match' }];
   if (tab !== 'match') path.push({ tab });
-  if (reportId) path.push({ tab, reportId });
+  if (playerId) path.push({ tab, playerId });
+  if (reportId) path.push({ tab, playerId, reportId });
   return path;
 }
 
@@ -825,8 +840,10 @@ window.addEventListener('popstate', () => {
   }
   tab = to ? to.tab : 'match';
   reportId = to && to.reportId && Core.getMatch(state, to.reportId) ? to.reportId : null;
+  const wasPlayer = playerId;
+  playerId = to && to.playerId && Core.getPlayer(state, to.playerId) ? to.playerId : null;
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, wasPlayer && !playerId && tab === 'sasong' ? seasonScroll : 0);
 });
 
 function render() {
@@ -846,13 +863,17 @@ function render() {
 /* Vyn sparas så länge fliken lever, så att en omladdning stannar kvar där man var. */
 const VIEW_KEY = 'innebandy-vy';
 function saveView() {
-  try { sessionStorage.setItem(VIEW_KEY, JSON.stringify({ tab, reportId })); } catch (e) { /* vyn glöms bara */ }
+  try { sessionStorage.setItem(VIEW_KEY, JSON.stringify({ tab, playerId, reportId })); } catch (e) { /* vyn glöms bara */ }
 }
 function restoreView() {
   let v = null;
   try { v = JSON.parse(sessionStorage.getItem(VIEW_KEY)); } catch (e) { /* börja om från start */ }
   if (!v || !['trupp', 'match', 'sasong'].includes(v.tab)) return false;
   setTab(v.tab);
+  if (v.playerId && Core.getPlayer(state, v.playerId)) {
+    playerId = v.playerId;
+    render();
+  }
   if (v.reportId && Core.getMatch(state, v.reportId)) {
     reportId = v.reportId;
     render();
@@ -895,7 +916,9 @@ function renderTrupp() {
 }
 
 $('#view').addEventListener('click', (e) => {
-  const t = e.target.closest('button');
+  /* I tabeller med spelare eller matcher går det att trycka var som helst på raden. */
+  const tr = e.target.closest('tr');
+  const t = e.target.closest('button') || (tr && tr.querySelector('button'));
   if (!t) return;
   if (t.hasAttribute('data-add-player')) openPlayer(null);
   else if (t.dataset.editPlayer) openPlayer(t.dataset.editPlayer);
@@ -1016,6 +1039,17 @@ function openReport(id) {
   render();
   window.scrollTo(0, 0);
 }
+function openPlayerPage(id) {
+  seasonScroll = window.scrollY;
+  playerId = id;
+  render();
+  window.scrollTo(0, 0);
+}
+function closePlayerPage() {
+  playerId = null;
+  render();
+  window.scrollTo(0, seasonScroll);
+}
 function closeReport() {
   reportId = null;
   render();
@@ -1030,7 +1064,7 @@ function missingButton(m) {
 
 function renderReport(m) {
   const s = Core.matchSummary(state, m);
-  return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (tab === 'sasong' ? 'Säsong' : m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
+  return '<div class="live-head"><button class="btn link" data-match="close">‹ ' + (tab === 'sasong' ? (playerId ? esc(shownName(Core.getPlayer(state, playerId))) : 'Säsong') : m.finished ? 'Matcher' : 'Till matchen') + '</button>' +
     (m.finished ? '<button class="btn link" data-match="edit">Ändra match</button>' : '') + '</div>' +
     '<div class="live-head" style="justify-content:center"><h2>Mot ' + esc(m.opponent) + '</h2></div>' +
     '<div class="score" aria-label="Ställning">' + s.goalsFor.total + '–' + s.goalsAgainst.total + '</div>' +
@@ -1093,9 +1127,14 @@ function plusMinusTable(plusMinus, season) {
   return '<table class="pm' + (season ? ' season' : '') + '"><thead><tr><th scope="col">Spelare</th>' + (season ? '<th scope="col">Match</th>' : '') + '<th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
     rows.map((p) => {
       const x = plusMinus[p.id];
-      return '<tr><th scope="row">' + esc(playerLabel(p)) + '</th>' + (season ? '<td>' + x.games + '</td>' : '') + '<td>' + x.plus + '</td><td>' + x.minus + '</td><td class="net ' +
-        (x.net > 0 ? 'pos">+' + x.net : x.net < 0 ? 'neg">−' + -x.net : '">0') + '</td></tr>';
+      const name = esc(playerLabel(p));
+      return '<tr><th scope="row">' + (season ? '<button data-match="player" data-value="' + esc(p.id) + '"><span class="main">' + name + '</span><span class="chev">›</span></button>' : name) + '</th>' + (season ? '<td>' + x.games + '</td>' : '') + plusMinusCells(x) + '</tr>';
     }).join('') + '</tbody></table>';
+}
+
+function netClass(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : ''; }
+function plusMinusCells(x) {
+  return '<td>' + x.plus + '</td><td>' + x.minus + '</td><td class="net ' + netClass(x.net) + '">' + Core.netText(x.net) + '</td>';
 }
 
 /* ---------- Dialog: rätta skott ---------- */
@@ -1295,6 +1334,8 @@ function matchAction(act, value) {
   if (act === 'open') return openReport(value);
   if (act === 'report') return openReport(m.id);
   if (act === 'close') return closeReport();
+  if (act === 'player') return openPlayerPage(value);
+  if (act === 'closeplayer') return closePlayerPage();
   if (act === 'sendfile') return sendMatchFile(m);
   if (act === 'readfile') return $('#matchFile').click();
   if (act === 'share') return shareText(Core.matchText(state, m));
@@ -1676,10 +1717,34 @@ function seasonPeriods(s) {
       .map((p) => row(Core.PERIOD_SHORT[p], s.perPeriod[p])).join('') + row('Totalt', s) + '</tbody></table>';
 }
 
+/* En spelares plus/minus match för match, för samma matchtyper som säsongen. */
+function renderPlayerPage(p) {
+  const s = Core.playerSeason(state, p.id);
+  const other = otherName(p);
+  const types = state.settings.seasonTypes.map((t) => Core.MATCH_TYPE_LABELS[t].toLowerCase()).join(', ');
+  const head = '<div class="live-head"><button class="btn link" data-match="closeplayer">‹ Säsong</button></div>' +
+    '<div class="live-head" style="justify-content:center"><h2>' + esc(playerLabel(p)) + '</h2></div>' +
+    '<div class="report-date">' + (other ? esc(other) + ' · ' : '') + 'Räknar med: ' + types + '</div>';
+  if (!s.total) return head + '<div class="card"><div class="empty-msg">Inget plus/minus för spelaren i de valda matcherna.</div></div>';
+  const box = (x, label, cls) => '<div><b class="' + (cls || '') + '">' + x + '</b><span>' + label + '</span></div>';
+  const missing = s.matches.reduce((n, x) => n + x.missingPlayers, 0);
+  return head + '<section><div class="card"><div class="record">' + box(s.total.games, s.total.games === 1 ? 'Match' : 'Matcher') +
+      box(s.total.plus, 'Plus') + box(s.total.minus, 'Minus') + box(Core.netText(s.total.net), '+/−', netClass(s.total.net)) + '</div></div>' +
+      (s.total.games < s.playerMatches ? '<p class="hint">Var med i ' + s.total.games + ' av ' + s.playerMatches + ' matcher där plus/minus fördes.</p>' : '') + '</section>' +
+    '<section><div class="sec-head"><h2>Match för match</h2><span class="count">Senaste först</span></div><div class="card">' +
+    '<table class="pm season"><thead><tr><th scope="col">Match</th><th scope="col">Plus</th><th scope="col">Minus</th><th scope="col" class="net">+/−</th></tr></thead><tbody>' +
+    s.matches.map((x) => '<tr><th scope="row"><button data-match="open" data-value="' + esc(x.id) + '"><span class="main"><span class="title">' + esc(x.opponent) +
+      ' <span class="nowrap">' + x.goalsFor + '–' + x.goalsAgainst + '</span></span><div class="sub">' + esc(x.date) + ' · ' + Core.MATCH_TYPE_LABELS[x.type] +
+      (x.missingPlayers ? ' <span class="tag">Spelare saknas</span>' : '') + '</div></span><span class="chev">›</span></button></th>' + plusMinusCells(x) + '</tr>').join('') +
+    '</tbody></table></div>' +
+    (missing ? '<p class="hint">Inte komplett: ' + missing + ' mål saknar spelare. Öppna matchen för att fylla i.</p>' : '') + '</section>';
+}
+
 /* Alla avslutade matcher av de valda typerna räknas som en säsong. */
 function renderSeason() {
   const r = reportMatch();
   if (r) return renderReport(r);
+  if (playerId) return renderPlayerPage(Core.getPlayer(state, playerId));
   const s = Core.selectedSeason(state);
   const picked = state.settings.seasonTypes;
   const filter = '<section><div class="sec-head"><h2>Räkna med</h2><span class="count">Tryck för att slå av eller på</span></div><div class="seg">' +
@@ -1701,7 +1766,7 @@ function renderSeason() {
       (s.shotMatches ? ', räddningsprocent och effektivitet bygger på ' + s.shotMatches + ' av ' + n + ' matcher' : ' har inte förts') + '. Målen räknas från alla matcher.</p>') + '</section>' +
     '<section><div class="sec-head"><h2>Per period</h2></div><div class="card">' + seasonPeriods(s) + '</div></section>' +
     extraSection('Motståndarna', s) +
-    '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Bara mål i lika numerär</span></div>' +
+    '<section><div class="sec-head"><h2>Plus/minus</h2><span class="count">Tryck på en spelare för mer</span></div>' +
     '<div class="card">' + (s.playerMatches ? plusMinusTable(s.players, true) : '<div class="empty-msg">Plus/minus har inte förts i de här matcherna.</div>') + '</div>' +
     (s.playerMatches && s.playerMatches < n ? '<p class="hint">Plus/minus bygger på ' + s.playerMatches + ' av ' + n + ' matcher.</p>' : '') +
     (s.missingPlayers ? '<p class="hint">Inte komplett: ' + s.missingPlayers + ' mål saknar spelare. Öppna matchen för att fylla i.</p>' : '') + '</section>' +

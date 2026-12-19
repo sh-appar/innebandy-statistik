@@ -696,6 +696,20 @@
     return seasonSummary(state, { finishedOnly: true, types: state.settings.seasonTypes });
   }
 
+  /* En spelares plus/minus match för match i den valda säsongen, senaste matchen först.
+   * total har samma siffror som säsongstabellen, eller null om spelaren inte finns där.
+   * playerMatches = alla matcher där plus/minus fördes, även de spelaren inte var med i. */
+  function playerSeason(state, playerId) {
+    const season = selectedSeason(state);
+    const matches = [];
+    for (const x of season.matches) {
+      const m = getMatch(state, x.id);
+      const own = matchSummary(state, m).plusMinus[playerId];
+      if (own) matches.push(Object.assign({}, x, own));
+    }
+    return { total: season.players[playerId] || null, matches: matches.reverse(), playerMatches: season.playerMatches };
+  }
+
   /* Slår av eller på en matchtyp i säsongen. Den sista går inte att slå av. */
   function toggleSeasonType(state, type) {
     const now = state.settings.seasonTypes;
@@ -943,7 +957,7 @@
     addPlayer, updatePlayer, restorePlayer, getPlayer, sortedPlayers, removePlayer, isPlayerUsed,
     addLine, getLine, updateLine, removeLine, lineOfPlayer,
     createMatch, getMatch, updateMatch, removeMatch, activeMatch, rosterGroups, linesForRoster, matchLines, movePlayer, addMatchLine, setMatchLines, validateOnIce, addEvent, lastEvent, undoLast, removeEvent, removeShot, periodEvents, suggestPeriodStart, moveToNextPeriod, undoPeriodMove, goalList, goalsMissingPlayers, updateEvent, suggestOnIce,
-    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, toggleSeasonType, plusMinusOrder,
+    isOnTarget, onTargetPercent, scoringPercent, savePercent, matchSummary, seasonSummary, selectedSeason, playerSeason, toggleSeasonType, plusMinusOrder, netText,
     matchText, seasonText, seasonCsv, createBackup, backupName, readBackup, createMatchFile, matchFileName, importMatch,
     normalize, load, save,
   };
