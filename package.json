@@ -1,0 +1,14 @@
+{
+  "name": "innebandy-statistik",
+  "private": true,
+  "description": "Innebandystatistik: plus/minus, skott och målvakter i telefonen. Appen själv behöver inget av det här, det är bara för testerna.",
+  "scripts": {
+    "test": "node test/core.test.js && node test/ui/kor.js",
+    "test:core": "node test/core.test.js",
+    "test:ui": "node test/ui/kor.js",
+    "release": "node bump.js && npm test"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.1.0"
+  }
+}

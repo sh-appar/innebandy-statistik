@@ -31,3 +31,23 @@ Idéer och förbättringar som inte ingår i version 1. Den övergripande app-ba
 - Statistik per femma.
 - **Mer ur datan som redan finns** *(tillagd 2026-12-16)*: snitt per match, skottandel (hur stor del av alla skott som var våra), första målet (hur ofta vi gör 1–0 och hur det går då) och spelarpar (vilka som ofta är inne tillsammans vid mål).
 - **Kräver ny registrering** *(tillagd 2026-12-16)*: PP och BP i procent (utvisningar).
+
+## Plugins till Claude
+
+*Tillagd 2026-12-25.* Plugins gör Claude bättre på att bygga appen. Inget av dem följer med in i appen. Valda bland de plugins som är granskade av Anthropic eller en partner, utifrån beskrivningarna. Inget är provat än. Installeras med /plugin i Claude Code, och kräver troligen en ny session.
+
+**Förslag nu:**
+
+- **Design** (Anthropic): granskning av appen som den är. Tillgänglighetsgranskning (kontrast, knappar minst 44 × 44, skärmläsare), designgranskning (användbarhet, vad som syns först) och gränssnittstexter (knappar, felmeddelanden). Fungerar utan Figma och andra kopplingar. Exemplen är på engelska, texterna skrivs ändå på svenska.
+- **Axe Accessibility** (Deque, partner): mäter och rättar tillgänglighet, till exempel kontrast. Kompletterar Design.
+
+**Kanske senare:**
+
+- **Smooth UX** (partner): att varje tryck ger tydlig respons. Kan passa matchvyn.
+- **frontend-design** (Anthropic): bygger ett nytt, eget utseende. Bara om appen ska få en ny stil. Uppmuntrar djärva val, vilket är fel riktning för snabb registrering under match.
+
+**Inför version 2 (gemensam lagring):**
+
+- **Supabase** eller **Firebase** (partner): databas, inloggning och live-uppdatering. Välj när det blir dags, utifrån kostnad och hur laget ska logga in.
+
+**Behövs inte:** playwright (webbläsartester görs redan), code-review och Security Guidance (finns redan), Data (diagram finns redan via dataviz), Vercel och AWS Amplify (GitHub Pages räcker), exotool (skulle ersätta appen i stället för att förbättra den).
